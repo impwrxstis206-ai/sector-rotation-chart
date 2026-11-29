@@ -125,8 +125,11 @@
     const marginLong = ps.data.params.long_mode === 'margin';
     return {
       qtyLong: q[p.long], qtyShort: q[p.short], valueLong: longV, valueShort: shortV,
-      ratio: vx / vy, beta: b, err: (vx / vy - b) / b,
+      ratio: vx / vy, beta: b, err: (vx / vy - b) / b, vy,
       lossAtStop: lossPct ? vy * lossPct / 100 : null,
+      // 利益側：利確まで戻ったとき（コスト控除後）と、合格率で割り引いた期待値（= スコア）
+      gainAtTp: p.plan ? vy * (p.plan.tp_move_pct - p.cost_pct) / 100 : null,
+      expected: vy * p.ev_pct / 100,
       cash: marginLong ? (longV + shortV) * MARGIN_RATE : longV + shortV * MARGIN_RATE,
       marginLong,
     };
@@ -151,9 +154,32 @@
     box.innerHTML = `<b>建玉の目安</b> <button class="help-i" data-help="size">?</button>（${how}）：` +
       `<span class="tag long">買</span>${esc(name(p.long))} <b>${s.qtyLong.toLocaleString()}株</b>（${man(s.valueLong)}）・` +
       `<span class="tag short">売</span>${esc(name(p.short))} <b>${s.qtyShort.toLocaleString()}株</b>（${man(s.valueShort)}）<br>` +
+      rewardRisk(p, s) +
       `<span class="small">金額の比率 ${s.ratio.toFixed(2)}（β ${s.beta.toFixed(2)}、ずれ ${s.err >= 0 ? '+' : ''}${Math.round(s.err * 100)}%）・` +
-      `損切りに当たったときの損失 ${s.lossAtStop ? man(s.lossAtStop) : '—'}・` +
       `必要資金の目安 ${man(s.cash)}（${s.marginLong ? '買い・売りとも信用' : '買いは現物'}、信用の保証金は${MARGIN_RATE * 100}%で計算。証券会社により最低保証金30万円など別の条件あり）</span>${warn}`;
+  }
+
+  // 損失と利益の見込み（金額）。過去の実績はバックテストの1回ごとの損益（y 建玉比%）を今の建玉額に換算する
+  function rewardRisk(p, s) {
+    const sgnYen = (v) => (v >= 0 ? '+' : '−') + man(Math.abs(v));
+    const parts = [];
+    if (s.gainAtTp != null) parts.push(`利確まで戻れば <b class="pos">${sgnYen(s.gainAtTp)}</b>`);
+    if (s.lossAtStop != null) parts.push(`損切りに当たれば <b class="neg">−${man(s.lossAtStop)}</b>`);
+    parts.push(`期待値 <b class="${s.expected >= 0 ? 'pos' : 'neg'}">${sgnYen(s.expected)}</b>（合格率 ${Math.round(p.pass_rate * 100)}% で割り引き）`);
+    const rr = s.gainAtTp != null && s.lossAtStop ? `・利益と損失の比 ${(s.gainAtTp / s.lossAtStop).toFixed(2)}` : '';
+    let hist = '';
+    const tr = ps.detail && ps.detail.id === p.id && ps.detail.backtest ? ps.detail.backtest.trades.filter((t) => !t.reason.startsWith('期末')) : null;
+    if (tr && tr.length >= 3) {
+      const r = tr.map((t) => t.ret_pct).sort((a, b) => a - b);
+      const q = (f) => { const i = (r.length - 1) * f, lo = Math.floor(i), hi = Math.ceil(i); return r[lo] + (r[hi] - r[lo]) * (i - lo); };
+      const yen = (pctv) => sgnYen(s.vy * pctv / 100);
+      hist = `<br><span class="small">過去の実績（このペアのバックテスト ${r.length} 回、今の建玉額に換算）：` +
+        `中央値 <b>${yen(q(0.5))}</b>・真ん中の半分は ${yen(q(0.25))} 〜 ${yen(q(0.75))}・最悪 ${yen(r[0])}／最良 ${yen(r[r.length - 1])}` +
+        `（選択バイアスで良く見えやすい）</span>`;
+    } else if (ps.detail && ps.detail.id === p.id) {
+      hist = '<br><span class="small">過去の実績：バックテストの売買が少ないため表示できません</span>';
+    }
+    return `${parts.join('・')}${rr}${hist}<br>`;
   }
 
   // ---- 詳細画面 ----
@@ -185,7 +211,10 @@
       disposeCharts();
       return;
     }
-    if (ps.open === id) drawDetail();
+    if (ps.open === id) {
+      renderSize(p);
+      drawDetail();
+    }
   }
 
   function disposeCharts() {

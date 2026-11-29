@@ -87,6 +87,8 @@ input[type="checkbox"] { padding: 0; }
 .check { display: inline-flex; align-items: center; gap: 4px; }
 .info { font-size: 13px; color: var(--muted); }
 .info b { color: var(--text); }
+.info b.pos { color: var(--pos); }
+.info b.neg { color: var(--neg); }
 .info .warn { color: #e8590c; }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; }
