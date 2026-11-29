@@ -8,10 +8,21 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pct = (v, d = 2) => (v > 0 ? '+' : '') + Number(v).toFixed(d);
   let evalData = null;
+  // 「重要な開示」の除外範囲：all＝すべての開示（業績修正を含む・既定）／structural＝TOB・増資・合併などの構造的な開示だけ
+  const SCOPE_KEY = 'sector-rotation-chart:disclosure-scope';
+  const scope = () => { try { return localStorage.getItem(SCOPE_KEY) || 'all'; } catch (_) { return 'all'; } };
+  const setScope = (v) => { try { localStorage.setItem(SCOPE_KEY, v); } catch (_) { /* 保存できない環境 */ } };
+  // 記録した候補の rules（| 区切り）から、今の範囲で除外になるルールだけを返す
+  const effectiveRules = (rules) => {
+    const rs = new Set(String(rules || '').split('|').filter(Boolean));
+    if (scope() === 'structural' && !rs.has('disclosure_struct')) rs.delete('disclosure');
+    rs.delete('disclosure_struct');
+    return [...rs];
+  };
 
   function exclusions(p, s, data) {
     const sel = data?.config?.selection;
-    const out = [...(p.exclusions || [])];
+    const out = (p.exclusions || []).filter((e) => !(e.rule === 'disclosure' && scope() === 'structural' && !e.structural));
     if (!sel || !s || s.tooSmall) return out;
     const st = data.stocks || {};
     if (sel.rules.liquidity) {
@@ -64,18 +75,19 @@
     const picked = items.filter((x) => mine.some((p) => p.pair === x.id && Math.abs((new Date(p.entry_date) - new Date(x.date)) / 864e5) <= 7));
     const rows = [
       ['全候補', summarize(items)],
-      ['除外ルールを通過', summarize(items.filter((x) => !x.excluded))],
-      ['除外された', summarize(items.filter((x) => x.excluded))],
-      ...Object.keys(RULE_NAME).filter((r) => items.some((x) => x.rules.includes(r))).map((r) => [`　除外：${RULE_NAME[r]}`, summarize(items.filter((x) => x.rules.includes(r)))]),
+      ['除外ルールを通過', summarize(items.filter((x) => !effectiveRules(x.rules).length))],
+      ['除外された', summarize(items.filter((x) => effectiveRules(x.rules).length))],
+      ...Object.keys(RULE_NAME).filter((r) => items.some((x) => effectiveRules(x.rules).includes(r)))
+        .map((r) => [`　除外：${RULE_NAME[r]}`, summarize(items.filter((x) => effectiveRules(x.rules).includes(r)))]),
       ...(window.positions?.connected?.() ? [['あなたが選んだペア', summarize(picked)]] : []),
     ];
     const cell = (s) => (s.closed ? `${pct(s.avg_pct)}%<span class="sub">${s.ci95 ? `${pct(s.ci95[0])}〜${pct(s.ci95[1])}` : '—'}</span>` : '—');
     box.innerHTML = `<h2>選定の評価（${kindName}） <button class="help-i" data-help="eval" data-help-tab="pairs">?</button></h2>
-      <p class="small">${d.since} から毎日記録した候補を、その日の終値で建ててルールどおりに手仕舞った場合の成績です（${d.price_date} 終値まで）。同じペアが続けて出た場合は、20営業日以上空いたものだけを新しい候補として数えています。</p>
+      <p class="small">重要な開示の範囲：<b>${scope() === 'structural' ? '構造的な開示だけ' : 'すべての開示（業績修正を含む）'}</b>。${d.since} から毎日記録した候補を、その日の終値で建ててルールどおりに手仕舞った場合の成績です（${d.price_date} 終値まで）。同じペアが続けて出た場合は、20営業日以上空いたものだけを新しい候補として数えています。</p>
       <div class="table-wrap"><table class="wf-table"><thead><tr><th class="l">グループ</th><th>候補数</th><th>決着</th><th>保有中</th><th>1回の平均（95%の範囲）</th><th>勝率</th></tr></thead>
       <tbody>${rows.map(([n, s]) => `<tr><td class="l">${n}</td><td>${s.n}</td><td>${s.closed}</td><td>${s.open}</td><td>${cell(s)}</td><td>${s.win_rate == null ? '—' : Math.round(s.win_rate * 100) + '%'}</td></tr>`).join('')}</tbody></table></div>
       <p class="small muted">「除外ルールを通過」が「全候補」より良く、「あなたが選んだペア」がさらに良ければ、選び方に価値がある可能性があります。決着した件数が少ないうちは差が偶然でも出るので、95%の範囲が重ならなくなるまでは判断を保留してください。損益は銘柄A の建玉に対する%で、逆日歩は含みません。</p>`;
   }
 
-  window.selectionUI = { exclusions, exTags, renderEval };
+  window.selectionUI = { exclusions, exTags, renderEval, scope, setScope };
 })();

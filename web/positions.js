@@ -195,6 +195,8 @@
     CHECKLIST[kind].map(([k, q]) => `<div class="cl-row"><span>${q}</span><span class="cl-opts">` +
       ['はい', 'いいえ', '不明'].map((v) => `<label><input type="radio" name="cl-${k}" value="${v}">${v}</label>`).join('') + '</span></div>').join('') +
     '</fieldset>';
+  const EXIT_REASONS = ['ルールの利確サインに従った', 'ルールの損切りサインに従った', 'サインが出る前に裁量で手仕舞った',
+    'サインが出た後、遅れて手仕舞った', 'その他'];
   let editing = null;
   function openEntry(row, kind) {
     const d = pos.sets[kind];
@@ -222,10 +224,20 @@
   function openClose(p) {
     editing = { mode: 'close', p };
     $('#pe-title').innerHTML = `手仕舞い：<span class="tag long">買</span>${esc(p.long_name || name(p.long))} <span class="tag short">売</span>${esc(p.short_name || name(p.short))}`;
+    const st = pos.status?.positions?.[p.id];
+    const sig = pos.status?.first_signal?.[p.id];
+    const lastClose = (code) => st?.close?.[code] ?? Object.values(pos.sets).map((d) => d?.stocks?.[code]?.close).find(Boolean) ?? '';
     $('#pe-body').innerHTML = `
       <label>手仕舞いした日 <input type="date" id="pe-date" value="${todayJst()}" required></label>
-      <label>メモ（理由など） <input type="text" id="pe-memo" placeholder="任意"></label>
-      <p class="small muted">記録は「手仕舞い済み」になり、以後は判定・通知しません（記録自体は残ります）。</p>`;
+      <div class="pe-grid">
+        <label>買い側の手仕舞い値（${esc(p.long_name || name(p.long))}） <input type="number" step="any" id="pe-xlp" value="${lastClose(p.long)}"></label><span></span>
+        <label>売り側の手仕舞い値（${esc(p.short_name || name(p.short))}） <input type="number" step="any" id="pe-xsp" value="${lastClose(p.short)}"></label><span></span>
+      </div>
+      <label>手仕舞いの理由 <select id="pe-reason">
+        ${EXIT_REASONS.map((r) => `<option${(sig && r.startsWith(sig.action === 'take_profit' ? 'ルールの利確' : 'ルールの損切り')) ? ' selected' : ''}>${r}</option>`).join('')}
+      </select></label>
+      <label>メモ <input type="text" id="pe-memo" placeholder="任意（判断の理由など）"></label>
+      <p class="small muted">手仕舞い値の初期値は最新の終値です。実際の約定値に直してください。${sig ? `ルールのサインは ${sig.date} に出ています（${sig.action === 'take_profit' ? '利確' : '損切り'}）。` : ''}記録は「手仕舞い済み」になり、以後は判定・通知しません。あとで「あなたのトレードの検証」で成績を振り返れます。</p>`;
     $('#pos-entry').showModal();
   }
   async function submitEntry(e) {
@@ -249,14 +261,32 @@
         short_margin: $('#pe-margin').value, memo: $('#pe-memo').value, status: 'open',
         checklist: Object.fromEntries(CHECKLIST[editing.kind].map(([k]) => [k, document.querySelector(`input[name="cl-${k}"]:checked`)?.value || ''])),
         excluded_rules: (editing.row.ex || editing.row.exclusions || []).map((e) => e.rule),
+        disclosure_scope: window.selectionUI?.scope?.() || 'all',
+        entry_metrics: Object.fromEntries(['score', 'z', 'momentum_z', 'edge_pct', 'cost_pct', 'pass_rate', 'pvalue', 'half_life',
+          'beta_cv', 'vr', 'trail_pct', 'move_pct', 'short_risk', 'corr'].filter((k) => r[k] != null).map((k) => [k, r[k]])),
         created_at: new Date().toISOString(),
       };
       ok = await save((doc) => doc.positions.push(rec), `open ${rec.pair} ${rec.entry_date}`);
     } else {
       const id = editing.p.id, date = $('#pe-date').value, memo = $('#pe-memo').value;
+      const xl = num('#pe-xlp'), xs = num('#pe-xsp');
+      const st = pos.status?.positions?.[id];
       ok = await save((doc) => {
         const t = doc.positions.find((x) => x.id === id);
-        if (t) Object.assign(t, { status: 'closed', exit_date: date, exit_note: memo });
+        if (!t) return;
+        // 実際の損益（株数と約定値があるとき）：買い側の値上がり益 ＋ 売り側の値下がり益。％は建てた時の買い＋売りの合計金額に対して
+        let yen = null, pctGross = null;
+        if (t.long_qty && t.short_qty && t.long_price && t.short_price && xl && xs) {
+          yen = Math.round(t.long_qty * (xl - t.long_price) + t.short_qty * (t.short_price - xs));
+          pctGross = Math.round(yen / (t.long_qty * t.long_price + t.short_qty * t.short_price) * 10000) / 100;
+        }
+        Object.assign(t, {
+          status: 'closed', exit_date: date, exit_note: memo, exit_long_price: xl, exit_short_price: xs,
+          exit_reason: $('#pe-reason').value, realized_yen: yen, realized_pct: pctGross,
+          // ルール上の最終状態（スプレッド基準の損益・最初にサインが出た日）を一緒に残す
+          last_status: st ? { date: st.date, pnl_pct: st.pnl_pct, action: st.action, exits: st.exits.map((x) => x.type) } : null,
+          first_signal: pos.status?.first_signal?.[id] || null,
+        });
       }, `close ${editing.p.pair} ${date}`);
     }
     btn.disabled = false;
@@ -274,6 +304,17 @@
     isHeld: (pairId) => Boolean(heldFor(pairId)),
     all: () => pos.doc?.positions || [],
     connected: () => Boolean(pos.auth && pos.doc),
+    status: () => pos.status,
+    // 非公開リポジトリの状態の履歴（status_history.csv）。無ければ空
+    async history() {
+      if (!pos.auth) return [];
+      try {
+        const f = await api('contents/status_history.csv');
+        const [head, ...lines] = b64decode(f.content).trim().split(/\r?\n/);
+        const cols = head.split(',');
+        return lines.map((l) => Object.fromEntries(l.split(',').map((v, i) => [cols[i], v])));
+      } catch (_) { return []; }
+    },
     toggle(row, kind = 'reversion') {
       if (!pos.auth) { openSettings(); return; }
       const held = heldFor(row.id);

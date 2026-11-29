@@ -278,13 +278,19 @@
       const seen = new Map(ms.data.pairs.map((p) => [String(p.s17_codes[0]), p.sector17]));
       $('#m-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0]).map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
       window.evidence?.init(ms.data);
-      window.positions?.init(ms.data, { render: () => { render(); window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root); }, openDetail }, 'momentum');
+      window.positions?.init(ms.data, { render: () => {
+        render();
+        window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root);
+        window.journal.render($('#m-journal'), 'momentum');
+      }, openDetail }, 'momentum');
+      window.journal.render($('#m-journal'), 'momentum');
       renderWf();
       window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root);
     }
     const q = new URLSearchParams(query || '');
     if (q.has('s17')) ms.s17 = q.get('s17');
     $('#m-s17').value = ms.s17;
+    $('#m-disc-scope').value = window.selectionUI.scope();   // 収束型タブで変えた場合に合わせる
     render();
     if (q.has('id') && q.get('id') !== ms.open) openDetail(q.get('id'));
     else ms.charts.forEach((c) => c.resize());
@@ -294,6 +300,12 @@
   $('#m-hide-warn').checked = ms.hideWarn;
   $('#m-apply-ex').checked = ms.applyEx;
   $('#m-apply-ex').addEventListener('change', (e) => { ms.applyEx = e.target.checked; save(); render(); });
+  $('#m-disc-scope').value = window.selectionUI.scope();
+  $('#m-disc-scope').addEventListener('change', (e) => {
+    window.selectionUI.setScope(e.target.value);
+    render();
+    window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root);
+  });
   try { Object.assign(sizeCfg, JSON.parse(localStorage.getItem(SIZE_KEY) || '{}')); } catch (_) { /* 無視 */ }
   $('#m-size-mode').value = sizeCfg.mode;
   $('#m-size-value').value = sizeCfg.value;

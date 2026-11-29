@@ -49,9 +49,13 @@ def apply(rows: list[dict], kind: str, as_of: pd.Timestamp, cfg: dict, evidence:
                                                       "source": "Yahoo Finance（yfinance）の決算予定日", "url": f"https://finance.yahoo.co.jp/quote/{code}.T"}
                 if rules.get("earnings"):
                     ex.append({"rule": "earnings", "label": f"決算が近い（{'買' if side == 'long' else '売'}側 {d}）"})
+            # 重要な開示：どのキーワードかも持たせる（画面で「構造的な開示だけ」を選んだとき、業績修正などを外せるように）
             kws = sel.get("disclosure_keywords") or []
-            if rules.get("disclosure") and any(f.startswith("開示:") and (not kws or f[3:] in kws) for f in flags):
-                ex.append({"rule": "disclosure", "label": f"重要な開示（{'買' if side == 'long' else '売'}側）"})
+            hit = [f[3:] for f in flags if f.startswith("開示:") and (not kws or f[3:] in kws)]
+            if rules.get("disclosure") and hit:
+                struct = [k for k in hit if k in sel.get("structural_keywords", [])]
+                ex.append({"rule": "disclosure", "label": f"重要な開示（{'買' if side == 'long' else '売'}側：{'・'.join(hit)}）",
+                           "keywords": hit, "structural": bool(struct)})
             if rules.get("exdiv") and any(f.startswith("権利落ち") for f in flags):
                 ex.append({"rule": "exdiv", "label": f"権利落ち（{'買' if side == 'long' else '売'}側）"})
         if rules.get("short_cost"):
@@ -79,7 +83,9 @@ def record(rows: list[dict], kind: str, as_of: pd.Timestamp) -> None:
             "z": r.get("z", ""), "sd": r.get("spread_sd", ""), "half_life": r.get("half_life", ""), "edge_pct": r.get("edge_pct", ""),
             "momentum_z": r.get("momentum_z", ""), "trail_pct": r.get("trail_pct", ""),
             "score": r["score"], "excluded": bool(r.get("exclusions")),
-            "rules": "|".join(sorted({e["rule"] for e in r.get("exclusions", [])})),
+            # disclosure_struct：構造的な開示（TOB・増資・合併など）に当たったもの。画面で範囲を変えたときの集計に使う
+            "rules": "|".join(sorted({e["rule"] for e in r.get("exclusions", [])}
+                                     | {"disclosure_struct" for e in r.get("exclusions", []) if e.get("structural")})),
         })
     n = append_csv(LOG, pd.DataFrame(recs), ["date", "kind", "id"])
     log.info("候補の記録（%s）に %d 行追記", kind, n)

@@ -207,6 +207,7 @@ def main() -> int:
     ap.add_argument("--positions", required=True)
     ap.add_argument("--status", required=True)
     ap.add_argument("--dry-run", action="store_true", help="通知を送らない")
+    ap.add_argument("--history", default=None, help="毎日の状態を追記する CSV（既定：status と同じ場所の status_history.csv）")
     args = ap.parse_args()
     cfg = load_config()
 
@@ -215,7 +216,11 @@ def main() -> int:
     status_path = Path(args.status)
     old = json.loads(status_path.read_text(encoding="utf-8")) if status_path.exists() else {}
     notified = set(old.get("notified", []))
-    out = {"generated_at": pd.Timestamp.now(tz=TZ).isoformat(timespec="seconds"), "positions": {}, "notified": []}
+    out = {"generated_at": pd.Timestamp.now(tz=TZ).isoformat(timespec="seconds"), "positions": {}, "notified": [],
+           # 手仕舞いのサインが最初に出た日（実際の手仕舞いまでの遅れを測るため、手仕舞い済みになるまで持ち越す）
+           "first_signal": {k: v for k, v in old.get("first_signal", {}).items()}}
+    hist_path = Path(args.history) if args.history else status_path.with_name("status_history.csv")
+    hist_rows = []
     if not open_pos:
         log.info("保有中のペアはありません")
         status_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -238,6 +243,11 @@ def main() -> int:
             log.error("%s の判定に失敗: %s", p.get("id"), e)
             continue
         out["positions"][p["id"]] = r
+        if r["action"] != "hold" and p["id"] not in out["first_signal"]:
+            out["first_signal"][p["id"]] = {"date": r["date"], "action": r["action"], "types": [e["type"] for e in r["exits"]]}
+        hist_rows.append({"date": r["date"], "id": p["id"], "kind": p.get("kind", "reversion"), "action": r["action"],
+                          "pnl_pct": r["pnl_pct"], "pnl_yen": r.get("pnl_yen"), "z": r.get("z"), "move_pct": r.get("move_pct"),
+                          "held_days": r["held_days"], "exits": "|".join(e["type"] for e in r["exits"])})
         keys = [f"{p['id']}:{s['type']}:{s['msg'] if s['type'] == 'event' else ''}" for s in r["exits"] + r["warns"]]
         new = [s for s, k in zip(r["exits"] + r["warns"], keys) if k not in notified]
         out["notified"].extend(keys)
@@ -245,6 +255,12 @@ def main() -> int:
             notify(topic, p, names, r, new)
         log.info("%s: %s 損益 %+.2f%% %s", p["id"], f"Z {r['z']:.2f}" if "z" in r else f"差 {r['move_pct']:+.2f}%", r["pnl_pct"], r["action"])
     out["price_date"] = max((r["date"] for r in out["positions"].values()), default=None)
+    # 保有中でなくなったペアの first_signal は消す（手仕舞いの記録側に残る）
+    open_ids = {p["id"] for p in open_pos}
+    out["first_signal"] = {k: v for k, v in out["first_signal"].items() if k in open_ids}
+    if hist_rows:
+        from common import append_csv
+        log.info("状態の履歴に %d 行追記", append_csv(hist_path, pd.DataFrame(hist_rows), ["date", "id"]))
     # 手仕舞い済み・消えた条件のキーは捨てる（同じ条件が再び出たら、もう一度通知する）
     status_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0

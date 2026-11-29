@@ -282,6 +282,8 @@ button.ev-tag:hover { background: #e8590c; color: #fff; }
 .cl-opts { display: flex; gap: 8px; white-space: nowrap; }
 .cl-opts label { display: inline-flex; flex-direction: row; align-items: center; gap: 2px; margin: 0; color: var(--text); font-size: 13px; }
 #p-eval h2, #m-eval h2 { margin-bottom: 4px; }
+.j-csv { font-size: 12px; padding: 2px 8px; margin-left: 8px; vertical-align: 2px; }
+#p-journal h2, #m-journal h2 { margin-bottom: 4px; }
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

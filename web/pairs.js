@@ -431,10 +431,16 @@
       $('#p-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0])
         .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
       window.evidence?.init(ps.data);
-      window.positions?.init(ps.data, { render: () => { render(); window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root); }, openDetail });
+      window.positions?.init(ps.data, { render: () => {
+        render();
+        window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root);
+        window.journal.render($('#p-journal'), 'reversion');
+      }, openDetail });
       window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root);
+      window.journal.render($('#p-journal'), 'reversion');
     }
     $('#p-s17').value = ps.s17;
+    $('#p-disc-scope').value = window.selectionUI.scope();   // 順張り型タブで変えた場合に合わせる
     render();
   }
 
@@ -464,6 +470,12 @@
   $('#p-hide-warn').checked = ps.hideWarn;
   $('#p-apply-ex').checked = ps.applyEx;
   $('#p-apply-ex').addEventListener('change', (e) => { ps.applyEx = e.target.checked; save(); render(); });
+  $('#p-disc-scope').value = window.selectionUI.scope();
+  $('#p-disc-scope').addEventListener('change', (e) => {
+    window.selectionUI.setScope(e.target.value);
+    render();
+    window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root);
+  });
   $('#p-size-mode').value = sizeCfg.mode;
   $('#p-size-value').value = sizeCfg.value;
   const onSize = () => {
