@@ -104,6 +104,10 @@
         <label>業種 <select id="p-s17"><option value="">すべて</option></select></label>
         <label>検索 <input type="search" id="p-q" placeholder="銘柄名・コード" size="14"></label>
         <label class="check"><input type="checkbox" id="p-hide-warn"> 警告ありを隠す</label>
+        <label title="詳細画面と保有記録で、この金額をもとに株数を計算します">建玉 <select id="p-size-mode">
+          <option value="amount">合計金額で</option><option value="risk">損切り時の損失で</option></select>
+          <input type="number" id="p-size-value" min="0" step="10000" style="width:9em">円</label>
+        <button class="help-i" data-help="size">?</button>
       </div>
       <div id="p-info" class="info"></div>
     </section>
@@ -115,6 +119,7 @@
       </div>
       <div id="d-summary" class="info"></div>
       <div id="d-plan" class="info plan"></div>
+      <div id="d-size" class="info plan"></div>
       <div class="detail-grid">
         <div><h3>スプレッドと ±1σ・±2σ <button class="help-i" data-help="detail">?</button></h3><div id="d-spread" class="dchart"></div></div>
         <div><h3>ローリング β と共和分の p 値 <button class="help-i" data-help="detail">?</button></h3><div id="d-rolling" class="dchart"></div></div>

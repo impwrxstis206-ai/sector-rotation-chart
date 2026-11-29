@@ -4,6 +4,11 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const FILTER_KEY = 'sector-rotation-chart:pairs';
+  const SIZE_KEY = 'sector-rotation-chart:sizing';
+  const UNIT = 100;            // 売買単位（株）
+  const MARGIN_RATE = 0.3;     // 信用取引の委託保証金率（最低30%）
+  let sizeCfg = { mode: 'amount', value: 2000000 };
+  try { Object.assign(sizeCfg, JSON.parse(localStorage.getItem(SIZE_KEY) || '{}')); } catch (_) { /* 無視 */ }
 
   const ps = {
     root: null,
@@ -101,6 +106,57 @@
       `<button class="help-i" data-help="flow">?</button> 判定の流れ <button class="help-i" data-help="update">?</button> 更新タイミング</span>`;
   }
 
+  // ---- 建玉の株数 ----
+  // スプレッド = log(y) − β·log(x) なので、y を1円建てたら x を β 円、逆向きに建てると共通の値動きが打ち消せる。
+  // 株数は売買単位（100株）に切り下げ／四捨五入するため、実際の比率は β から少しずれる。
+  function sizing(p) {
+    const st = ps.data?.stocks || {};
+    const py = st[p.y]?.close, px = st[p.x]?.close;
+    if (!py || !px || !(sizeCfg.value > 0)) return null;
+    const b = Math.abs(p.beta);
+    // 損切り時の損失（y 建玉比）：乖離拡大と金額の損切りのうち先に当たる方＋コスト
+    const lossPct = p.plan ? Math.min(p.plan.stop_move_pct, Math.abs(p.plan.money_stop_pct)) + p.cost_pct : null;
+    const ny = sizeCfg.mode === 'risk' ? (lossPct ? sizeCfg.value / (lossPct / 100) : 0) : sizeCfg.value / (1 + b);
+    const qy = Math.floor(ny / py / UNIT) * UNIT;
+    if (qy === 0) return { tooSmall: true, minTotal: Math.round(py * UNIT * (1 + b)), minLoss: lossPct ? Math.round(py * UNIT * lossPct / 100) : null };
+    const qx = Math.max(UNIT, Math.round((b * qy * py) / px / UNIT) * UNIT);
+    const vy = qy * py, vx = qx * px;
+    const q = { [p.y]: qy, [p.x]: qx }, v = { [p.y]: vy, [p.x]: vx };
+    const longV = v[p.long], shortV = v[p.short];
+    const marginLong = ps.data.params.long_mode === 'margin';
+    return {
+      qtyLong: q[p.long], qtyShort: q[p.short], valueLong: longV, valueShort: shortV,
+      ratio: vx / vy, beta: b, err: (vx / vy - b) / b,
+      lossAtStop: lossPct ? vy * lossPct / 100 : null,
+      cash: marginLong ? (longV + shortV) * MARGIN_RATE : longV + shortV * MARGIN_RATE,
+      marginLong,
+    };
+  }
+  window.pairsSizing = (row) => (ps.data ? sizing(row) : null);
+
+  const yen = (v) => `${Math.round(v).toLocaleString('ja-JP')}円`;
+  const man = (v) => (v >= 1e4 ? `約${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)}万円` : yen(v));
+
+  function renderSize(p) {
+    const box = $('#d-size');
+    if (!box || !p) return;
+    const s = sizing(p);
+    const how = sizeCfg.mode === 'risk' ? `損切り時の損失 ${man(sizeCfg.value)} 以内` : `合計 ${man(sizeCfg.value)}`;
+    if (!s) { box.innerHTML = ''; return; }
+    if (s.tooSmall) {
+      box.innerHTML = `<b>建玉の目安</b>（${how}）：金額が足りません。100株ずつでも合計 ${man(s.minTotal)}` +
+        `${s.minLoss ? `（損切り時の損失 ${man(s.minLoss)}）` : ''} 必要です。上の「建玉」で金額を変えてください。`;
+      return;
+    }
+    const warn = Math.abs(s.err) > 0.15 ? ` <span class="warn">100株単位の丸めで比率が β から ${Math.round(Math.abs(s.err) * 100)}% ずれています。金額を増やすとずれが小さくなります。</span>` : '';
+    box.innerHTML = `<b>建玉の目安</b> <button class="help-i" data-help="size">?</button>（${how}）：` +
+      `<span class="tag long">買</span>${esc(name(p.long))} <b>${s.qtyLong.toLocaleString()}株</b>（${man(s.valueLong)}）・` +
+      `<span class="tag short">売</span>${esc(name(p.short))} <b>${s.qtyShort.toLocaleString()}株</b>（${man(s.valueShort)}）<br>` +
+      `<span class="small">金額の比率 ${s.ratio.toFixed(2)}（β ${s.beta.toFixed(2)}、ずれ ${s.err >= 0 ? '+' : ''}${Math.round(s.err * 100)}%）・` +
+      `損切りに当たったときの損失 ${s.lossAtStop ? man(s.lossAtStop) : '—'}・` +
+      `必要資金の目安 ${man(s.cash)}（${s.marginLong ? '買い・売りとも信用' : '買いは現物'}、信用の保証金は${MARGIN_RATE * 100}%で計算。証券会社により最低保証金30万円など別の条件あり）</span>${warn}`;
+  }
+
   // ---- 詳細画面 ----
   async function openDetail(id) {
     const p = ps.data.pairs.find((x) => x.id === id);
@@ -120,6 +176,7 @@
         `利確 Z ${pl.tp_z >= 0 ? '+' : ''}${pl.tp_z}（スプレッドが ${pl.tp_move_pct}% 戻る）／` +
         `損切り Z ${pl.stop_z}（さらに ${pl.stop_move_pct}% 開く）・損失 ${pl.money_stop_pct}%・${pl.time_stop_date}（${pl.time_stop_days}営業日）までに戻らなければ・関係の崩れ・開示`
       : '';
+    renderSize(p);
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     ps.detail = null;
     try {
@@ -279,6 +336,18 @@
 
   try { Object.assign(ps, JSON.parse(localStorage.getItem(FILTER_KEY) || '{}')); } catch (_) { /* 無視 */ }
   $('#p-hide-warn').checked = ps.hideWarn;
+  $('#p-size-mode').value = sizeCfg.mode;
+  $('#p-size-value').value = sizeCfg.value;
+  const onSize = () => {
+    sizeCfg = { mode: $('#p-size-mode').value, value: Number($('#p-size-value').value) || 0 };
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(sizeCfg)); } catch (_) { /* 無視 */ }
+    if (ps.open) renderSize(ps.data.pairs.find((x) => x.id === ps.open));
+  };
+  $('#p-size-mode').addEventListener('change', (e) => {
+    $('#p-size-value').value = e.target.value === 'risk' ? 50000 : 2000000;   // 指定方法を変えたら、それらしい初期値にする
+    onSize();
+  });
+  $('#p-size-value').addEventListener('change', onSize);
 
   $('#tabs').addEventListener('click', (e) => {
     const t = e.target.dataset.tab;

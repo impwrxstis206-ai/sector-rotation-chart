@@ -171,18 +171,20 @@
   function openEntry(row) {
     const d = pos.data;
     editing = { mode: 'entry', row };
+    const sz = window.pairsSizing?.(row);
+    const qL = sz && !sz.tooSmall ? sz.qtyLong : '', qS = sz && !sz.tooSmall ? sz.qtyShort : '';
     $('#pe-title').innerHTML = `記録：<span class="tag long">買</span>${esc(name(row.long))} <span class="tag short">売</span>${esc(name(row.short))}`;
     $('#pe-body').innerHTML = `
       <label>建てた日 <input type="date" id="pe-date" value="${todayJst()}" required></label>
       <div class="pe-grid">
         <label>買値（${esc(name(row.long))}） <input type="number" step="any" id="pe-lp" value="${d.stocks[row.long]?.close ?? ''}"></label>
-        <label>株数 <input type="number" step="1" id="pe-lq" placeholder="任意"></label>
+        <label>株数 <input type="number" step="100" id="pe-lq" placeholder="任意" value="${qL}"></label>
         <label>売値（${esc(name(row.short))}） <input type="number" step="any" id="pe-sp" value="${d.stocks[row.short]?.close ?? ''}"></label>
-        <label>株数 <input type="number" step="1" id="pe-sq" placeholder="任意"></label>
+        <label>株数 <input type="number" step="100" id="pe-sq" placeholder="任意" value="${qS}"></label>
       </div>
       <label>売り側の信用 <select id="pe-margin"><option${row.short_margin === '制度' ? ' selected' : ''}>制度</option><option${row.short_margin === '一般' ? ' selected' : ''}>一般</option></select></label>
       <label>メモ <input type="text" id="pe-memo" placeholder="任意"></label>
-      <p class="small muted">価格の初期値は ${d.price_date} の終値です。株数まで入れると円での損益も出します。β（${row.beta.toFixed(3)}）・標準偏差・半減期（${row.half_life}日）は今日のランキングの値で固定し、Z・損切り判定に使います。</p>`;
+      <p class="small muted">価格の初期値は ${d.price_date} の終値、株数の初期値は「建玉」の指定から計算した目安です。株数まで入れると円での損益も出します。β（${row.beta.toFixed(3)}）・標準偏差・半減期（${row.half_life}日）は今日のランキングの値で固定し、Z・損切り判定に使います。</p>`;
     $('#pos-entry').showModal();
   }
   function openClose(p) {
