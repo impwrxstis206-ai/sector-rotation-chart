@@ -162,3 +162,4 @@ date,kind,id,y,x,long,short,beta,z,sd,half_life,edge_pct,momentum_z,trail_pct,sc
 2026-11-27,momentum,m-8179-9936,8179,9936,8179,9936,0.849,,,,,2.03,7.26,2.03,True,disclosure|exdiv|short_cost
 2026-11-27,momentum,m-6508-6965,6508,6965,6965,6508,0.74,,,,,-2.02,17.31,2.02,False,
 2026-11-27,momentum,m-2002-2607,2002,2607,2002,2607,0.351,,,,,2.0,8.09,2.0,False,
+2026-11-27,reversion,6871-7729,6871,7729,7729,6871,1.4,2.53,0.07478094872299698,6.6,15.19,,,8.599,True,disclosure
