@@ -62,8 +62,30 @@ def next_after(dates: list[pd.Timestamp], t: pd.Timestamp) -> pd.Timestamp | Non
     return next((d for d in dates if d > t), None)
 
 
+def retry_sparse(min_dates: int = 10) -> int:
+    """履歴が少ない（min_dates 件未満）・無い銘柄だけ、間隔を空けて取り直して足す（Yahoo が途中から一部しか返さないことがあるため）。"""
+    from universe import listed
+    codes = listed(["プライム"])["code"].tolist()
+    old = pd.read_csv(HIST, dtype=str) if HIST.exists() else pd.DataFrame(columns=["code", "date"])
+    cnt = old.groupby("code").size()
+    todo = [c for c in codes if cnt.get(c, 0) < min_dates]
+    log.info("取り直す銘柄: %d", len(todo))
+    rows = []
+    for i, c in enumerate(todo, 1):
+        rows += [{"code": c, "date": d} for d in _fetch(c, 40)]
+        time.sleep(1.0)
+        if i % 100 == 0:
+            log.info("取り直し %d/%d", i, len(todo))
+    new = pd.concat([old, pd.DataFrame(rows)]).drop_duplicates().sort_values(["code", "date"])
+    new.to_csv(HIST, index=False, encoding="utf-8")
+    log.info("決算日の履歴: %d 銘柄・%d 件", new["code"].nunique(), len(new))
+    return 0
+
+
 def main() -> int:
     setup_logging()
+    if "--retry" in sys.argv:
+        return retry_sparse()
     if "--history" not in sys.argv:
         print(__doc__)
         return 0
