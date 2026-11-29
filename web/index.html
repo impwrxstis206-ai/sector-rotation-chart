@@ -105,6 +105,8 @@
         <label>業種 <select id="p-s17"><option value="">すべて</option></select></label>
         <label>検索 <input type="search" id="p-q" placeholder="銘柄名・コード" size="14"></label>
         <label class="check"><input type="checkbox" id="p-hide-warn"> 警告ありを隠す</label>
+        <label class="check" title="開示・決算・権利落ち・売り側のコスト・βのブレ・流動性・丸めずれに当たる候補を隠す"><input type="checkbox" id="p-apply-ex"> 除外ルールを適用</label>
+        <button class="help-i" data-help="sel" data-help-tab="pairs">?</button>
         <label title="詳細画面と保有記録で、この金額をもとに株数を計算します">建玉 <select id="p-size-mode">
           <option value="amount">合計金額で</option><option value="risk">損切り時の損失で</option></select>
           <input type="number" id="p-size-value" min="0" step="10000" style="width:9em">円</label>
@@ -112,6 +114,7 @@
       </div>
       <div id="p-info" class="info"></div>
     </section>
+    <section id="p-eval" class="detail"></section>
     <section id="pos-panel" class="detail pos-panel"></section>
     <section id="p-detail" class="detail" hidden>
       <div class="detail-head">
@@ -145,6 +148,8 @@
         <label>業種 <select id="m-s17"><option value="">すべて</option></select></label>
         <label>検索 <input type="search" id="m-q" placeholder="銘柄名・コード" size="14"></label>
         <label class="check"><input type="checkbox" id="m-hide-warn"> 警告ありを隠す</label>
+        <label class="check" title="開示・決算・権利落ち・売り側のコスト・流動性・丸めずれに当たる候補を隠す"><input type="checkbox" id="m-apply-ex"> 除外ルールを適用</label>
+        <button class="help-i" data-help="sel" data-help-tab="pairs">?</button>
         <label title="詳細画面と保有記録で、この金額をもとに株数を計算します（収束型タブと共通）">建玉 <select id="m-size-mode">
           <option value="amount">合計金額で</option><option value="risk">損切り時の損失で</option></select>
           <input type="number" id="m-size-value" min="0" step="10000" style="width:9em">円</label>
@@ -152,6 +157,7 @@
       <div id="m-info" class="info"></div>
     </section>
     <section id="m-wf" class="detail"></section>
+    <section id="m-eval" class="detail"></section>
     <section class="detail pos-panel"></section>
     <section id="m-detail" class="detail" hidden>
       <div class="detail-head">
@@ -222,6 +228,7 @@
   <script src="app.js"></script>
   <script src="help.js"></script>
   <script src="evidence.js"></script>
+  <script src="selection.js"></script>
   <script src="positions.js"></script>
   <script src="pairs.js"></script>
   <script src="momentum.js"></script>

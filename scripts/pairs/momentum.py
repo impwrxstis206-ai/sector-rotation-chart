@@ -21,6 +21,7 @@ from multiprocessing import Pool
 import numpy as np
 import pandas as pd
 
+import selection
 from common import OUT, load_config, log, setup_logging
 from events import dividend_months, next_exdiv, tdnet_flags
 from groups import candidates
@@ -266,10 +267,13 @@ def run_daily(cfg: dict) -> int:
         e = {**info.at[c_, "evidence"], **news.get(c_, {}), **exdiv_ev.get(c_, {})}
         if e:
             evidence[c_] = e
+    selection.apply(rows, "momentum", as_of, cfg, evidence)
+    selection.record(rows, "momentum", as_of)
     out = {"generated_at": pd.Timestamp.now(tz="Asia/Tokyo").isoformat(timespec="seconds"), "price_date": _ymd(as_of),
-           "kind": "momentum", "config": {k: cfg[k] for k in ("universe", "short", "long", "costs", "risk", "events", "momentum")},
+           "kind": "momentum", "config": {k: cfg[k] for k in ("universe", "short", "long", "costs", "risk", "events", "momentum", "selection")},
            "params": {"long_mode": cfg["long"]["mode"]},
            "summary": {"universe": len(meta), "tested": len(cands), "passed": len(rows),
+                       "excluded": sum(1 for r in rows if r.get("exclusions")),
                        "rejected": dict(sorted(reasons.items(), key=lambda kv: -kv[1])), "seconds": round(time.time() - t0)},
            "pairs": rows, "stocks": stocks, "evidence": evidence}
     (OUT / "momentum.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -344,9 +348,11 @@ def run_walkforward(cfg: dict) -> int:
     hold = wf.get("holdout_from")
     dev_end = f"{pd.Timestamp(hold) - pd.Timedelta(days=1):%Y-%m-%d}" if hold else None
     variants = []
+    from earnings import history as earnings_history
+    earn = earnings_history() if any(v.get("filters", {}).get("earnings") for v in mc.get("walkforward_variants", [])) else {}
     for v in mc.get("walkforward_variants", [{"name": "今の設定", "overrides": {}}]):
         vcfg = merge(cfg, {"momentum": v["overrides"]}) if v["overrides"] else cfg
-        res = simulate(vcfg, logp, adj, screens, rebal, shortable)
+        res = simulate(vcfg, logp, adj, screens, rebal, shortable, v.get("filters"), earn)
         s = stats(res, bench, wf["initial_capital"])
         seg = {"開発用": stats(res, bench, wf["initial_capital"], None, dev_end),
                "確認用": stats(res, bench, wf["initial_capital"], hold, None)} if hold else {}
@@ -355,7 +361,7 @@ def run_walkforward(cfg: dict) -> int:
                      v["name"], label, x["total_pct"], x["cagr_pct"], x["max_dd_pct"], x["trades"], x.get("win_rate"),
                      x.get("avg_trade_pct"), x.get("avg_trade_ci95"))
         eq = res["equity"].iloc[::5]
-        variants.append({"name": v["name"], "overrides": v["overrides"], "stats": s, "segments": seg,
+        variants.append({"name": v["name"], "overrides": v["overrides"], "filters": v.get("filters", {}), "stats": s, "segments": seg,
                          "equity": {"dates": [f"{d:%Y-%m-%d}" for d in eq.index], "values": [round(x) for x in eq.values]},
                          "trades": res["trades"]})
     bench_eq = bench.iloc[rebal[0]:] / bench.iloc[rebal[0]] * wf["initial_capital"]
@@ -373,8 +379,12 @@ def run_walkforward(cfg: dict) -> int:
     return 0
 
 
-def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, rebal: list[int], shortable: set) -> dict:
-    """毎日の終値で、直近の検定を通ったペアのうち勢いの条件を満たすものを勢いの強い順に建て、追いかける損切り・期限で手仕舞う。"""
+def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, rebal: list[int], shortable: set,
+             filters: dict | None = None, earn: dict | None = None) -> dict:
+    """毎日の終値で、直近の検定を通ったペアのうち勢いの条件を満たすものを勢いの強い順に建て、追いかける損切り・期限で手仕舞う。
+    filters の earnings が true なら、selection.earnings_days_momentum 営業日以内に決算が来るペアは建てない。"""
+    from earnings import next_after
+    filters, earn = filters or {}, earn or {}
     mc, c, wf = cfg["momentum"], cfg["costs"], cfg["walkforward"]
     day = c["calendar_per_trading"] / 365
     trade_rate = c["commission_rate"] + c["slippage_rate"]
@@ -431,6 +441,10 @@ def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, 
                 short_code = s["x"] if sg["dir"] > 0 else s["y"]
                 if short_code not in shortable:
                     continue
+                if filters.get("earnings"):
+                    until = dates[t] + pd.offsets.BDay(cfg["selection"]["earnings_days_momentum"])
+                    if any((d := next_after(earn.get(code, []), dates[t])) is not None and d <= until for code in (s["y"], s["x"])):
+                        continue
                 opps.append((abs(sg["m"]), sg["dir"], s, seg[-1]))
             opps.sort(key=lambda o: -o[0])
             for _, d, s, sv in opps:

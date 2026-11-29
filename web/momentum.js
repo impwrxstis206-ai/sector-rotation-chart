@@ -8,7 +8,7 @@
   const SIZE_KEY = 'sector-rotation-chart:sizing';   // 建玉の指定は収束型と共通
   const UNIT = 100, MARGIN_RATE = 0.3;
 
-  const ms = { root: null, data: null, sortKey: 'score', sortDesc: true, s17: '', q: '', hideWarn: false, open: null, detail: null, charts: [], wf: null };
+  const ms = { root: null, data: null, sortKey: 'score', sortDesc: true, s17: '', q: '', hideWarn: false, applyEx: true, open: null, detail: null, charts: [], wf: null };
   let sizeCfg = { mode: 'amount', value: 2000000 };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,7 +20,7 @@
   const evTag = (f, code, pairId) => window.evidence?.tag(f, code, pairId) || `<span class="tag warn">${esc(f)}</span>`;
 
   const HELP = { score: 'm-score', move_pct: 'm-move', move_long_pct: 'm-move', vr: 'm-vr', coint_p: 'm-coint', beta: 'm-beta',
-    trail_pct: 'm-trail', cost_pct: 'm-cost', short_risk: 'risk', bt_total: 'm-bt', held: 'positions', group: 'm-flow', long: 'events', short: 'events' };
+    trail_pct: 'm-trail', cost_pct: 'm-cost', short_risk: 'risk', bt_total: 'm-bt', held: 'positions', group: 'm-flow', long: 'events', short: 'events', n_ex: 'sel' };
 
   const COLS = [
     ['保有', 'held', (p) => `<input type="checkbox" class="pos-check" title="トレード中として記録"${window.positions?.isHeld(p.id) ? ' checked' : ''}>`],
@@ -38,6 +38,7 @@
     ['コスト', 'cost_pct', (p) => `${p.cost_pct.toFixed(2)}%`],
     ['逆日歩', 'short_risk', (p) => String(Math.round(p.short_risk))],
     ['BT', 'bt_total', (p) => (p.bt ? `${pct(p.bt.total_pct, 1)}%<span class="sub">${p.bt.trades}回</span>` : '—')],
+    ['除外', 'n_ex', (p) => window.selectionUI.exTags(p.ex), true],
   ];
 
   function stock(code, side, flags) {
@@ -58,6 +59,9 @@
   function rows() {
     const q = ms.q.trim().toLowerCase();
     let list = ms.data.pairs.map((p) => ({ ...p, bt_total: p.bt ? p.bt.total_pct : -1e9, held: window.positions?.isHeld(p.id) ? 1 : 0 }));
+    for (const p of list) { p.ex = window.selectionUI.exclusions(p, sizing(p), ms.data); p.n_ex = p.ex.length; }
+    ms.nExcluded = list.filter((p) => p.n_ex).length;
+    if (ms.applyEx) list = list.filter((p) => !p.n_ex);
     if (ms.s17) list = list.filter((p) => (p.s17_codes || []).includes(Number(ms.s17)));
     if (ms.hideWarn) list = list.filter((p) => !p.short_flags.length && !p.long_flags.length);
     if (q) list = list.filter((p) => [p.long, p.short].some((c) => c.toLowerCase().includes(q) || name(c).toLowerCase().includes(q)));
@@ -70,15 +74,15 @@
     const d = ms.data;
     $('#m-table thead').innerHTML = '<tr>' + COLS.map(([h, k, , left, title]) =>
       `<th class="${left ? 'l' : ''}${k === ms.sortKey ? ' sorted' : ''}" data-k="${k || ''}"${title ? ` title="${title}"` : ''}>${h}${k === ms.sortKey ? (ms.sortDesc ? ' ▼' : ' ▲') : ''}` +
-      `${HELP[k] ? ` <button class="help-i" data-help="${HELP[k]}" data-help-tab="${HELP[k] === 'risk' || HELP[k] === 'events' || HELP[k] === 'positions' ? 'pairs' : 'mom'}">?</button>` : ''}</th>`).join('') + '</tr>';
+      `${HELP[k] ? ` <button class="help-i" data-help="${HELP[k]}" data-help-tab="${['risk', 'events', 'positions', 'sel'].includes(HELP[k]) ? 'pairs' : 'mom'}">?</button>` : ''}</th>`).join('') + '</tr>';
     const list = rows();
     $('#m-table tbody').innerHTML = list.map((p, i) =>
-      `<tr data-id="${p.id}"${p.id === ms.open ? ' class="sel"' : ''}>` + COLS.map(([, , f, left]) => `<td class="${left ? 'l' : ''}">${f(p, i)}</td>`).join('') + '</tr>').join('')
+      `<tr data-id="${p.id}" class="${p.id === ms.open ? 'sel' : ''}${p.n_ex ? ' excluded' : ''}">` + COLS.map(([, , f, left]) => `<td class="${left ? 'l' : ''}">${f(p, i)}</td>`).join('') + '</tr>').join('')
       || `<tr><td class="l" colspan="${COLS.length}">条件に合うペアはありません（勢いの条件を満たすペアは日によって少ないことがあります）</td></tr>`;
     const s = d.summary;
     const rej = Object.entries(s.rejected).map(([k, v]) => `${k} ${v}`).join('、');
     $('#m-info').innerHTML =
-      `株価 <b>${d.price_date}</b> 時点（計算 ${d.generated_at.replace('T', ' ').slice(0, 16)}）｜ 対象 ${s.universe} 銘柄で ${s.tested} 組を調べ → <b>${s.passed}</b> 組が条件に合格・表示 ${list.length} 組<br>` +
+      `株価 <b>${d.price_date}</b> 時点（計算 ${d.generated_at.replace('T', ' ').slice(0, 16)}）｜ 対象 ${s.universe} 銘柄で ${s.tested} 組を調べ → <b>${s.passed}</b> 組が条件に合格・除外ルールに当たる ${ms.nExcluded ?? 0} 組${ms.applyEx ? '（非表示）' : ''}・表示 ${list.length} 組<br>` +
       `<span class="small">不合格の内訳：${rej || 'なし'}／行をタップで詳細／<button class="help-i" data-help="m-flow" data-help-tab="mom">?</button> 判定の流れ</span>`;
   }
 
@@ -257,7 +261,7 @@
   }
 
   function save() {
-    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ sortKey: ms.sortKey, sortDesc: ms.sortDesc, hideWarn: ms.hideWarn })); } catch (_) { /* 無視 */ }
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ sortKey: ms.sortKey, sortDesc: ms.sortDesc, hideWarn: ms.hideWarn, applyEx: ms.applyEx })); } catch (_) { /* 無視 */ }
   }
 
   async function open(query) {
@@ -274,8 +278,9 @@
       const seen = new Map(ms.data.pairs.map((p) => [String(p.s17_codes[0]), p.sector17]));
       $('#m-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0]).map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
       window.evidence?.init(ms.data);
-      window.positions?.init(ms.data, { render, openDetail }, 'momentum');
+      window.positions?.init(ms.data, { render: () => { render(); window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root); }, openDetail }, 'momentum');
       renderWf();
+      window.selectionUI.renderEval($('#m-eval'), 'momentum', ms.root);
     }
     const q = new URLSearchParams(query || '');
     if (q.has('s17')) ms.s17 = q.get('s17');
@@ -287,6 +292,8 @@
 
   try { Object.assign(ms, JSON.parse(localStorage.getItem(FILTER_KEY) || '{}')); } catch (_) { /* 無視 */ }
   $('#m-hide-warn').checked = ms.hideWarn;
+  $('#m-apply-ex').checked = ms.applyEx;
+  $('#m-apply-ex').addEventListener('change', (e) => { ms.applyEx = e.target.checked; save(); render(); });
   try { Object.assign(sizeCfg, JSON.parse(localStorage.getItem(SIZE_KEY) || '{}')); } catch (_) { /* 無視 */ }
   $('#m-size-mode').value = sizeCfg.mode;
   $('#m-size-value').value = sizeCfg.value;

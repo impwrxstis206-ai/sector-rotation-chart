@@ -135,6 +135,19 @@ walkforward:
     - name: 案2（2年・合格率9割）
       screen: long
       overrides: {}
+    # 2026-11-29 追加：自動除外ルールのうち過去データで確かめられるもの（filters）。事前に決めたこの3つだけを比べる
+    - name: 今の設定＋決算を除外
+      screen: base
+      overrides: {}
+      filters: {earnings: true}
+    - name: 今の設定＋βのブレを除外
+      screen: base
+      overrides: {}
+      filters: {beta_cv_max: 0.3}
+    - name: 今の設定＋決算・βのブレを除外
+      screen: base
+      overrides: {}
+      filters: {earnings: true, beta_cv_max: 0.3}
 
 momentum:
   # 順張り型ペア（scripts/pairs/momentum.py）。同じ業種の2銘柄で、差が開き続けている方向に乗る。
@@ -163,3 +176,26 @@ momentum:
       overrides: {}
     - name: 勢いを120日で測る
       overrides: {lookback: 120, confirm_days: 250}
+    - name: 今の設定＋決算を除外
+      overrides: {}
+      filters: {earnings: true}
+
+selection:
+  # 候補から実際に売買するペアを選ぶときの自動除外ルール（画面の「除外ルールを適用」で切り替え）。
+  # true のルールに当たった候補は「除外」になる。判定の結果は毎日 state/candidates_log.csv に記録し、後で成績を比べる
+  rules:
+    disclosure: true           # 直近 events.tdnet_lookback_days 日に、どちらかの銘柄で重要な開示（TOB・増資・業績修正・合併など）
+    earnings: true             # 決算発表が近い（収束型：想定保有期間中、順張り型：earnings_days_momentum 営業日以内）
+    exdiv: true                # 想定保有期間中に権利落ち
+    short_cost: true           # 売り側に逆日歩・日証金の注意喚起・貸借倍率1倍割れ
+    beta_unstable: true        # 収束型：β のブレ（変動係数）が beta_cv_max を超える
+    liquidity: true            # 画面で判定：片側の建玉が、その銘柄の1日の売買代金の liquidity_max を超える
+    rounding: true             # 画面で判定：100株単位の丸めで、金額の比率が β から rounding_max 以上ずれる
+  earnings_days_momentum: 10
+  # 「重要な開示」のルールで除外の対象にするキーワード（events.tdnet_keywords のうち）。空なら全部を対象にする。
+  # 決算シーズンは「業績予想の修正」が多く、全部を対象にすると候補の大半が除外される
+  disclosure_keywords: []
+  beta_cv_max: 0.3
+  liquidity_max: 0.01
+  rounding_max: 0.15
+  new_candidate_gap: 20        # 成績の比較で、同じペアが続けて候補に出たときは、前回から何営業日空いたら「新しい候補」と数えるか

@@ -31,6 +31,7 @@ import pandas as pd
 
 import backtest
 from common import OUT, load_config, log, setup_logging
+from earnings import history as earnings_history, next_after
 from groups import candidates
 from prices import load_prices
 from stats import analyze, eg_pvalue, passes
@@ -55,7 +56,7 @@ def _work(args):
     why = passes(r, G["st"])
     if why:
         return {"fail": why}
-    return {k: r[k] for k in ("y", "x", "beta", "alpha", "spread_sd", "half_life", "z", "pass_rate", "pvalue")}
+    return {k: r[k] for k in ("y", "x", "beta", "alpha", "spread_sd", "half_life", "z", "pass_rate", "pvalue", "beta_cv")}
 
 
 def need_days(cfg: dict) -> int:
@@ -120,7 +121,10 @@ def _broken(wy: np.ndarray, wx: np.ndarray, maxlag: int, threshold: float) -> bo
     return eg_pvalue(wy, wx, maxlag) > threshold
 
 
-def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, rebal: list[int], shortable: set) -> dict:
+def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, rebal: list[int], shortable: set,
+             filters: dict | None = None, earn: dict | None = None) -> dict:
+    """filters：自動除外ルールのうち過去データで確かめられるもの。earnings（想定保有期間中に決算）・beta_cv_max（βのブレ）。"""
+    filters, earn = filters or {}, earn or {}
     sl, st, c, wf = cfg["stoploss"], cfg["stats"], cfg["costs"], cfg["walkforward"]
     W = st["formation_days"]
     day = c["calendar_per_trading"] / 365
@@ -199,6 +203,12 @@ def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, 
                 z = (L[t, iy] - s["beta"] * L[t, ix] - s["alpha"]) / s["spread_sd"]
                 if abs(z) < cfg["backtest"]["z_entry"]:
                     continue
+                if "beta_cv_max" in filters and s.get("beta_cv", 0) > filters["beta_cv_max"]:
+                    continue
+                if filters.get("earnings"):
+                    until = dates[t] + pd.Timedelta(days=s["half_life"] * st["holding_multiplier"] * c["calendar_per_trading"])
+                    if any((d := next_after(earn.get(code, []), dates[t])) is not None and d <= until for code in (s["y"], s["x"])):
+                        continue
                 dir_ = -1 if z > 0 else 1                      # z > 0: y が割高 → y 売り
                 short_code = s["y"] if dir_ < 0 else s["x"]
                 if short_code not in shortable:
@@ -299,11 +309,14 @@ def main() -> int:
     hold = wf.get("holdout_from")
     dev_end = f"{pd.Timestamp(hold) - pd.Timedelta(days=1):%Y-%m-%d}" if hold else None
     bench_eq = bench.iloc[rebal[0]:] / bench.iloc[rebal[0]] * wf["initial_capital"]
+    earn = earnings_history() if any(v.get("filters", {}).get("earnings") for v in wf["variants"]) else {}
+    if earn:
+        log.info("決算日の履歴: %d 銘柄", len(earn))
     variants = []
     for v in wf["variants"]:
         prof = v.get("screen", "base")
         vcfg = merge(profiles[prof], v["overrides"])
-        res = simulate(vcfg, logp, adj, screens[prof], rebal, shortable)
+        res = simulate(vcfg, logp, adj, screens[prof], rebal, shortable, v.get("filters"), earn)
         s = stats(res, bench, wf["initial_capital"])
         seg = {"開発用": stats(res, bench, wf["initial_capital"], None, dev_end),
                "確認用": stats(res, bench, wf["initial_capital"], hold, None)} if hold else {}
@@ -313,7 +326,7 @@ def main() -> int:
                      x.get("avg_trade_pct"), x.get("avg_trade_ci95"))
         eq = res["equity"]
         weekly = eq.iloc[::5]
-        variants.append({"name": v["name"], "screen": prof, "overrides": v["overrides"], "stats": s, "segments": seg,
+        variants.append({"name": v["name"], "screen": prof, "overrides": v["overrides"], "filters": v.get("filters", {}), "stats": s, "segments": seg,
                          "avg_passed": round(np.mean([len(screens[prof][t]["passed"]) for t in rebal]), 1),
                          "equity": {"dates": [f"{d:%Y-%m-%d}" for d in weekly.index], "values": [round(x) for x in weekly.values]},
                          "trades": res["trades"]})

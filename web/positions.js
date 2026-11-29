@@ -132,7 +132,7 @@
       return `<div class="pos-item">
         <div class="pos-line">${badge}${kindTag}<span class="tag long">買</span>${esc(p.long_name || name(p.long))}
           <span class="tag short">売</span>${esc(p.short_name || name(p.short))}
-          <span class="small muted">${p.entry_date} 建て</span>
+          <span class="small muted">${p.entry_date} 建て${p.checklist ? `・チェック はい ${Object.values(p.checklist).filter((v) => v === 'はい').length}/${Object.keys(p.checklist).length}` : ''}${p.excluded_rules?.length ? '・<span class="warn">除外ルールに当たる候補</span>' : ''}</span>
           <span class="pos-btns"><button data-pos-detail="${esc(p.pair)}" data-pos-kind="${kindOf(p)}">詳細</button><button data-pos-close="${esc(p.id)}">手仕舞いを記録</button></span></div>
         <div class="small">${nums}</div>${msgs ? `<ul class="small pos-msgs">${msgs}</ul>` : ''}
       </div>`;
@@ -176,6 +176,25 @@
   }
 
   // ---- 建てた記録 / 手仕舞いの記録 ----
+  // 選んだ理由のチェックリスト（後で「選んだペア」の成績と突き合わせて、選び方を見直すため）
+  const CHECKLIST = {
+    reversion: [
+      ['similar', '2社の事業内容・収益源は近いか'],
+      ['cause', '今の乖離の原因を説明できるか'],
+      ['temporary', 'その原因は一時的か（業績や事業内容の変化ではない）'],
+      ['checked', '直近の決算・重要な開示を確認したか'],
+    ],
+    momentum: [
+      ['strong', '強い側（買い）の強さに業績の裏付けがあるか（上方修正・増益など）'],
+      ['weak', '弱い側（売り）の弱さに業績の裏付けがあるか（下方修正・減益など）'],
+      ['notone', '単発のニュースや需給だけの動きではないか'],
+      ['checked', '直近の決算・重要な開示を確認したか'],
+    ],
+  };
+  const checklistHtml = (kind) => `<fieldset class="checklist"><legend>選んだ理由のチェック（任意）</legend>` +
+    CHECKLIST[kind].map(([k, q]) => `<div class="cl-row"><span>${q}</span><span class="cl-opts">` +
+      ['はい', 'いいえ', '不明'].map((v) => `<label><input type="radio" name="cl-${k}" value="${v}">${v}</label>`).join('') + '</span></div>').join('') +
+    '</fieldset>';
   let editing = null;
   function openEntry(row, kind) {
     const d = pos.sets[kind];
@@ -192,7 +211,8 @@
         <label>株数 <input type="number" step="100" id="pe-sq" placeholder="任意" value="${qS}"></label>
       </div>
       <label>売り側の信用 <select id="pe-margin"><option${row.short_margin === '制度' ? ' selected' : ''}>制度</option><option${row.short_margin === '一般' ? ' selected' : ''}>一般</option></select></label>
-      <label>メモ <input type="text" id="pe-memo" placeholder="任意"></label>
+      ${checklistHtml(kind)}
+      <label>メモ <input type="text" id="pe-memo" placeholder="任意（選んだ理由など）"></label>
       <p class="small muted">価格の初期値は ${d.price_date} の終値、株数の初期値は「建玉」の指定から計算した目安です。株数まで入れると円での損益も出します。` +
       (kind === 'momentum'
         ? `β（${row.beta.toFixed(3)}）と損切り幅（${row.trail_pct}%）は今日のランキングの値で固定し、追いかける損切り・期限（${row.plan.time_stop_days}営業日）の判定に使います。</p>`
@@ -227,6 +247,8 @@
         ...common, ...specific, entry_date: $('#pe-date').value,
         long_price: num('#pe-lp'), short_price: num('#pe-sp'), long_qty: num('#pe-lq'), short_qty: num('#pe-sq'),
         short_margin: $('#pe-margin').value, memo: $('#pe-memo').value, status: 'open',
+        checklist: Object.fromEntries(CHECKLIST[editing.kind].map(([k]) => [k, document.querySelector(`input[name="cl-${k}"]:checked`)?.value || ''])),
+        excluded_rules: (editing.row.ex || editing.row.exclusions || []).map((e) => e.rule),
         created_at: new Date().toISOString(),
       };
       ok = await save((doc) => doc.positions.push(rec), `open ${rec.pair} ${rec.entry_date}`);
@@ -250,6 +272,8 @@
       if (pos.auth && !pos.doc) load();
     },
     isHeld: (pairId) => Boolean(heldFor(pairId)),
+    all: () => pos.doc?.positions || [],
+    connected: () => Boolean(pos.auth && pos.doc),
     toggle(row, kind = 'reversion') {
       if (!pos.auth) { openSettings(); return; }
       const held = heldFor(row.id);

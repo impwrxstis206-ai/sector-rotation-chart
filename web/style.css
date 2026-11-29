@@ -273,6 +273,15 @@ button.ev-tag:hover { background: #e8590c; color: #fff; }
 #md-trades { border-collapse: collapse; font-size: 12px; width: 100%; font-variant-numeric: tabular-nums; }
 #md-trades th, #md-trades td { padding: 4px 8px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
 #md-trades th { color: var(--muted); }
+.tag.ex-tag { color: var(--muted); border-style: dashed; }
+#p-table tr.excluded td, #m-table tr.excluded td { opacity: .55; }
+.checklist { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 8px 0; font-size: 13px; }
+.checklist legend { color: var(--muted); padding: 0 4px; }
+.cl-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--grid); }
+.cl-row:last-child { border-bottom: none; }
+.cl-opts { display: flex; gap: 8px; white-space: nowrap; }
+.cl-opts label { display: inline-flex; flex-direction: row; align-items: center; gap: 2px; margin: 0; color: var(--text); font-size: 13px; }
+#p-eval h2, #m-eval h2 { margin-bottom: 4px; }
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 import backtest
+import selection
 from common import OUT, load_config, log, setup_logging
 from events import cusum_stat, cusum_threshold, dividend_months, next_exdiv, tdnet_flags
 from groups import candidates
@@ -250,6 +251,9 @@ def main() -> int:
         e = {**info.at[c, "evidence"], **news.get(c, {}), **exdiv_ev.get(c, {})}
         if e:
             evidence[c] = e
+    # 自動除外ルールの判定（決算予定日もここで取る）と、その日の全候補の記録
+    selection.apply(rows, "reversion", as_of, cfg, evidence)
+    selection.record(rows, "reversion", as_of)
     out = {
         "generated_at": pd.Timestamp.now(tz="Asia/Tokyo").isoformat(timespec="seconds"),
         "price_date": _ymd(as_of),
@@ -260,9 +264,10 @@ def main() -> int:
                    "clustering": cfg["groups"]["clustering"]["enabled"]},
         # 画面の「見方」で、実際に使った閾値・料率を表示するため設定をそのまま渡す
         "config": {k: cfg[k] for k in ("universe", "short", "long", "groups", "stats", "entry", "costs", "risk",
-                                       "score", "events", "backtest", "stoploss")},
+                                       "score", "events", "backtest", "stoploss", "selection")},
         "summary": {"universe": len(meta), "tested": len(cands), "passed": len(rows),
                     "by_kind": dict(kinds), "rejected": dict(reasons.most_common()),
+                    "excluded": sum(1 for r in rows if r.get("exclusions")),
                     "seconds": round(time.time() - t0)},
         "pairs": rows,
         "stocks": stocks,

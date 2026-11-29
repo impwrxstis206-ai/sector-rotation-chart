@@ -18,6 +18,7 @@
     s17: '',
     q: '',
     hideWarn: false,
+    applyEx: true,    // 除外ルールに当たる候補を隠す
     open: null,       // 詳細を開いているペアの ID
     detail: null,     // その detail json
     charts: [],
@@ -33,7 +34,7 @@
   const HELP = {
     group: 'group', long: 'events', short: 'events', score: 'score', edge_pct: 'edge', cost_pct: 'cost',
     pass_rate: 'pass', pvalue: 'pvalue', half_life: 'hl', absz: 'z', beta: 'beta', beta_cv: 'betacv',
-    short_risk: 'risk', n_events: 'events', bt_total: 'bt', corr: 'corr', held: 'positions',
+    short_risk: 'risk', n_events: 'events', bt_total: 'bt', corr: 'corr', held: 'positions', n_ex: 'sel',
   };
 
   // [見出し, ソートキー, セルの描画, 左寄せ, 説明]
@@ -54,6 +55,7 @@
     ['βブレ', 'beta_cv', (p) => p.beta_cv.toFixed(2)],
     ['逆日歩', 'short_risk', (p) => String(Math.round(p.short_risk))],
     ['イベント', 'n_events', (p) => p.events.map((f) => window.evidence.tag(f, null, p.id)).join('') || '—', true],
+    ['除外', 'n_ex', (p) => window.selectionUI.exTags(p.ex), true, '自動の除外ルールに当たった理由'],
     ['BT', 'bt_total', (p) => (p.bt ? `${pct(p.bt.total_pct, 1)}%<span class="sub">${p.bt.trades}回</span>` : '—'), false, 'バックテストの通算損益（参考）'],
     ['相関', 'corr', (p) => p.corr.toFixed(2)],
   ];
@@ -78,6 +80,9 @@
     const q = ps.q.trim().toLowerCase();
     let list = ps.data.pairs.map((p) => ({ ...p, absz: Math.abs(p.z), n_events: p.events.length, bt_total: p.bt ? p.bt.total_pct : -1e9,
       held: window.positions?.isHeld(p.id) ? 1 : 0 }));
+    for (const p of list) { p.ex = window.selectionUI.exclusions(p, sizing(p), ps.data); p.n_ex = p.ex.length; }
+    ps.nExcluded = list.filter((p) => p.n_ex).length;
+    if (ps.applyEx) list = list.filter((p) => !p.n_ex);
     if (ps.s17) list = list.filter((p) => (p.s17_codes || [p.s17_code]).includes(Number(ps.s17)));
     if (ps.hideWarn) list = list.filter((p) => !p.short_flags.length && !p.long_flags.length && !p.events.length);
     if (q) list = list.filter((p) => [p.long, p.short].some((c) => c.toLowerCase().includes(q) || name(c).toLowerCase().includes(q)));
@@ -93,14 +98,14 @@
       `${HELP[k] ? ` <button class="help-i" data-help="${HELP[k]}" title="${h}の説明">?</button>` : ''}</th>`).join('') + '</tr>';
     const list = rows();
     $('#p-table tbody').innerHTML = list.map((p, i) =>
-      `<tr data-id="${p.id}"${p.id === ps.open ? ' class="sel"' : ''}>` + COLS.map(([, , f, left]) => `<td class="${left ? 'l' : ''}">${f(p, i)}</td>`).join('') + '</tr>').join('')
+      `<tr data-id="${p.id}" class="${p.id === ps.open ? 'sel' : ''}${p.n_ex ? ' excluded' : ''}">` + COLS.map(([, , f, left]) => `<td class="${left ? 'l' : ''}">${f(p, i)}</td>`).join('') + '</tr>').join('')
       || `<tr><td class="l" colspan="${COLS.length}">条件に合うペアはありません</td></tr>`;
     const s = d.summary;
     const rej = Object.entries(s.rejected).map(([k, v]) => `${k} ${v}`).join('、');
     const kinds = Object.entries(s.by_kind || {}).map(([k, v]) => `${KIND[k] || '業種内'} ${v}`).join('・');
     $('#p-info').innerHTML =
       `株価 <b>${d.price_date}</b> 時点（計算 ${d.generated_at.replace('T', ' ').slice(0, 16)}）｜ ` +
-      `対象 ${s.universe} 銘柄で ${s.tested} 組を検定 → <b>${s.passed}</b> 組が合格${kinds ? `（${kinds}）` : ''}・表示 ${list.length} 組<br>` +
+      `対象 ${s.universe} 銘柄で ${s.tested} 組を検定 → <b>${s.passed}</b> 組が合格${kinds ? `（${kinds}）` : ''}・除外ルールに当たる ${ps.nExcluded ?? 0} 組${ps.applyEx ? '（非表示）' : ''}・表示 ${list.length} 組<br>` +
       `<span class="small">不合格の内訳：${rej || 'なし'}／ロング側：${d.params.long_mode === 'margin' ? '信用買い' : '現物'}／行をタップで詳細／` +
       `<button class="help-i" data-help="flow">?</button> 判定の流れ <button class="help-i" data-help="update">?</button> 更新タイミング</span>`;
   }
@@ -405,7 +410,7 @@
   }
 
   function save() {
-    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ sortKey: ps.sortKey, sortDesc: ps.sortDesc, hideWarn: ps.hideWarn })); } catch (_) { /* 無視 */ }
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ sortKey: ps.sortKey, sortDesc: ps.sortDesc, hideWarn: ps.hideWarn, applyEx: ps.applyEx })); } catch (_) { /* 無視 */ }
   }
 
   async function open() {
@@ -426,7 +431,8 @@
       $('#p-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0])
         .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
       window.evidence?.init(ps.data);
-      window.positions?.init(ps.data, { render, openDetail });
+      window.positions?.init(ps.data, { render: () => { render(); window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root); }, openDetail });
+      window.selectionUI.renderEval($('#p-eval'), 'reversion', ps.root);
     }
     $('#p-s17').value = ps.s17;
     render();
@@ -456,6 +462,8 @@
 
   try { Object.assign(ps, JSON.parse(localStorage.getItem(FILTER_KEY) || '{}')); } catch (_) { /* 無視 */ }
   $('#p-hide-warn').checked = ps.hideWarn;
+  $('#p-apply-ex').checked = ps.applyEx;
+  $('#p-apply-ex').addEventListener('change', (e) => { ps.applyEx = e.target.checked; save(); render(); });
   $('#p-size-mode').value = sizeCfg.mode;
   $('#p-size-value').value = sizeCfg.value;
   const onSize = () => {

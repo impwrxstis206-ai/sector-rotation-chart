@@ -53,6 +53,11 @@ jobs:
         continue-on-error: true
         run: python scripts/pairs/momentum.py
 
+      # 毎日記録した候補（state/candidates_log.csv）のその後の成績を追う
+      - name: Evaluate candidates
+        continue-on-error: true
+        run: python scripts/pairs/evaluate.py
+
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
