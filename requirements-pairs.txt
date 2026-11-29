@@ -1,0 +1,6 @@
+-r requirements.txt
+statsmodels>=0.14
+pyyaml>=6
+lxml>=5
+openpyxl>=3.1
+requests>=2.31

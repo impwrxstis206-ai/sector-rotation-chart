@@ -1,0 +1,83 @@
+name: pairs-daily
+
+on:
+  schedule:
+    # 大引け後に1回（cron は UTC。JST 18:30 = UTC 9:30）。GitHub の定期実行は数時間遅れることがあるが、翌朝までに終われば問題ない
+    - cron: "30 9 * * 1-5"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/pairs/**", "config/pairs.yaml", "config/general_margin.csv", "config/structural_pairs.csv",
+             ".github/workflows/pairs-daily.yml"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+# update-data.yml と同じグループにして、data/ と pairs/ の commit・公開が競合しないようにする
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  pairs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements-pairs.txt
+
+      # 日証金・JPX・TDnet の当日分を取得し、逆日歩・規制・適時開示を state/ に蓄積する
+      - name: Collect
+        continue-on-error: true
+        run: python scripts/pairs/collect.py
+
+      - name: Screen pairs
+        continue-on-error: true
+        run: python scripts/pairs/run.py
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/*.csv pairs
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "pairs: update $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST"
+            for i in 1 2 3; do
+              if git pull --rebase -X theirs; then
+                git push && break
+              else
+                git rebase --abort || true
+              fi
+              sleep 5
+            done
+          fi
+          ! grep -l '^<<<<<<<' data/*.json pairs/*.json state/*.csv
+
+      - name: Build site
+        run: |
+          mkdir _site
+          cp -r web/* _site/
+          cp -r config data _site/
+          if [ -d pairs ]; then cp -r pairs _site/; fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -71,6 +71,7 @@ jobs:
           mkdir _site
           cp -r web/* _site/
           cp -r config data _site/
+          if [ -d pairs ]; then cp -r pairs _site/; fi   # ペアの結果も載せ直す（pairs-daily.yml が commit したもの）
 
       - uses: actions/upload-pages-artifact@v3
         with:

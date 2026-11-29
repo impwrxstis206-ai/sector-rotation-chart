@@ -1,0 +1,74 @@
+# ペアトレード・スクリーナーの設定。閾値・窓の長さ・料率・重みはすべてここで変える。
+# 日数は特に断りのない限り「営業日」。
+
+data_source: yfinance          # yfinance | jquants（jquants は未実装。yfinance が使えなくなったら実装する）
+
+universe:
+  markets: [プライム]           # JPX 銘柄一覧の「市場・商品区分」の先頭一致。例: [プライム, スタンダード]
+  history_days: 750            # 取得する日足の本数（約3年）
+  min_history_days: 300        # これより履歴が短い銘柄は除外（上場直後など）
+  turnover_days: 20            # 売買代金の平均を取る日数
+  min_turnover_mil: 500        # 平均売買代金の下限（百万円）
+  only_sector33: null          # 動作確認用。例: "銀行業" にするとその業種だけで計算する
+
+short:
+  # 制度信用で売れる＝日証金の貸借銘柄。一般信用で売れる銘柄は config/general_margin.csv に手入力
+  general_margin_csv: config/general_margin.csv
+  # ショート側にこれらが付いていたら除外（それ以外は警告のみ）
+  exclude_flags: [申込停止, 増担保, 日々公表]
+  warn_flags: [注意喚起, 貸借倍率1倍割れ, 逆日歩発生中]
+
+long:
+  mode: cash                   # cash（現物）| margin（信用買い。買方金利をコストに入れる）
+
+groups:
+  by: sector33                 # 候補ペアを組む単位。sector33 | sector17
+  min_return_corr: 0.5         # 日次リターンの相関がこれ未満のペアは検定しない（足切り）
+
+stats:
+  formation_days: 250          # 共和分検定・ヘッジ比率・Zスコアの窓
+  adf_pvalue_max: 0.05         # Engle-Granger 検定の p 値の上限
+  prefilter_pvalue_max: 0.10   # ローリング検定に進める p 値の上限（計算量を抑えるため）
+  adf_maxlag: 1
+  half_life_min: 3
+  half_life_max: 40
+  hurst_max: 0.5
+  rolling_step: 20             # ローリング窓をずらす間隔
+  rolling_count: 12            # ローリング窓の数（現在の窓を含む）
+  rolling_pass_rate_min: 0.5   # 合格率の下限（最重要の指標）
+  holding_multiplier: 2.0      # 想定保有期間 = 半減期 × この値
+  margin_deadline_days: 120    # 制度信用の返済期限（6か月 ≒ 120営業日）
+  deadline_buffer_days: 20     # 期限に対する余裕
+
+entry:
+  z_exit: 0.0                  # 手仕舞いの Z（0 = 平均まで戻ったら）
+  z_min: 0.0                   # ランキングに載せる |Z| の下限（0 なら全件）
+
+costs:
+  # 料率はすべて年率。証券会社の現行料率に合わせて必ず更新すること（下の値は仮置き・要確認）
+  lending_fee_seido: 0.0115    # 制度信用の貸株料
+  lending_fee_ippan: 0.0390    # 一般信用の貸株料
+  buy_interest: 0.0280         # 信用買いの買方金利（long.mode = margin のときだけ使う）
+  commission_rate: 0.0         # 片道の売買手数料（約定代金比）
+  slippage_rate: 0.0005        # 片道のスリッページ（約定代金比）
+  gyakuhibu_weight: 0.5        # 現在の逆日歩が保有期間中どの程度続くと見込むか（0〜1）
+  calendar_per_trading: 1.49   # 営業日 → 暦日の換算（365 / 245）
+  # 配当落調整金は調整後株価のスプレッドに既に織り込まれるため、別途は計上しない
+
+risk:
+  # 逆日歩リスクスコア（0〜100）の内訳。合計100
+  w_current: 40                # 現在逆日歩が付いている
+  w_caution: 30                # 日証金の注意喚起
+  w_ratio: 20                  # 貸借倍率（融資残 ÷ 貸株残）が 1 倍割れ
+  w_history: 10                # 蓄積した逆日歩履歴での発生頻度
+  history_lookback_days: 120   # 発生頻度を数える期間（暦日）
+
+score:
+  mode: expected               # expected（期待値%）| sharpe（期待値 ÷ スプレッドの標準偏差）
+
+output:
+  max_pairs: 500               # ranking.json に載せる最大件数
+
+events:
+  # 適時開示タイトルのキーワード（④で使う。蓄積は今から始める）
+  tdnet_keywords: [公開買付, 新株式発行, 第三者割当, 業績予想の修正, 株式分割, 株式交換, 合併, 上場廃止, 自己株式の公開買付]
