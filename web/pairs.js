@@ -27,7 +27,6 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const name = (c) => ps.data.stocks[c]?.name || c;
-  const tags = (list, cls = 'warn') => (list || []).map((f) => `<span class="tag ${cls}">${esc(f)}</span>`).join('');
 
   const KIND = { cluster: '業種横断', structural: '構造的' };
   // 表の見出し → 「見方」の節
@@ -54,13 +53,13 @@
     ['β', 'beta', (p) => p.beta.toFixed(2)],
     ['βブレ', 'beta_cv', (p) => p.beta_cv.toFixed(2)],
     ['逆日歩', 'short_risk', (p) => String(Math.round(p.short_risk))],
-    ['イベント', 'n_events', (p) => tags(p.events) || '—', true],
+    ['イベント', 'n_events', (p) => p.events.map((f) => window.evidence.tag(f, null, p.id)).join('') || '—', true],
     ['BT', 'bt_total', (p) => (p.bt ? `${pct(p.bt.total_pct, 1)}%<span class="sub">${p.bt.trades}回</span>` : '—'), false, 'バックテストの通算損益（参考）'],
     ['相関', 'corr', (p) => p.corr.toFixed(2)],
   ];
 
   function stock(code, side, flags) {
-    const t = tags(flags);
+    const t = (flags || []).map((f) => window.evidence.tag(f, code)).join('');
     return `<span class="tag ${side}">${side === 'long' ? '買' : '売'}</span>${esc(name(code))}<span class="code">${code}</span>${t ? '<span class="sub">' + t + '</span>' : ''}`;
   }
 
@@ -169,7 +168,7 @@
     $('#d-summary').innerHTML =
       `スコア <b>${pct(p.score)}%</b>（取れる幅 ${p.edge_pct.toFixed(2)}% × 合格率 ${Math.round(p.pass_rate * 100)}% − コスト ${p.cost_pct.toFixed(2)}%）｜ ` +
       `Z ${p.z.toFixed(2)}・半減期 ${p.half_life}日・β ${p.beta.toFixed(3)}・p値 ${p.pvalue.toFixed(3)}・Hurst ${p.hurst.toFixed(2)}・` +
-      `CUSUM ${p.cusum.toFixed(2)}（判定線 ${p.cusum_th?.toFixed(2) ?? '—'}）${tags(p.events)}`;
+      `CUSUM ${p.cusum.toFixed(2)}（判定線 ${p.cusum_th?.toFixed(2) ?? '—'}）${p.events.map((f) => window.evidence.tag(f, null, p.id)).join('')}`;
     const pl = p.plan;
     $('#d-plan').innerHTML = pl
       ? `<b>今日の終値で建てた場合の目安</b> <button class="help-i" data-help="stoploss">?</button>：` +
@@ -311,6 +310,7 @@
       }
       $('#p-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0])
         .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
+      window.evidence?.init(ps.data);
       window.positions?.init(ps.data, { render, openDetail });
     }
     $('#p-s17').value = ps.s17;

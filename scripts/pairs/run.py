@@ -128,6 +128,7 @@ def main() -> int:
     # ③ 統計 → ④ イベント → ⑤ コスト・スコア
     reasons: Counter = Counter()
     kinds: Counter = Counter()
+    exdiv_ev: dict[str, dict] = {}
     rows, results = [], {}
     for group, kind, a, b, corr in cands:
         r = analyze(logp, a, b, st)
@@ -164,10 +165,15 @@ def main() -> int:
             pair_events.append("構造変化の疑い")
 
         def leg_flags(code: str, base: list[str]) -> list[str]:
-            out = list(base) + news.get(code, [])
+            out = list(base) + list(news.get(code, {}))
             d = next_exdiv(div_months.get(code, []), as_of, hold_cal)
             if d is not None:
-                out.append(f"権利落ち{d.month}/{d.day}頃")
+                tag = f"権利落ち{d.month}/{d.day}頃"
+                out.append(tag)
+                exdiv_ev.setdefault(code, {})[tag] = {
+                    "months": div_months.get(code, []), "est_date": _ymd(d),
+                    "hold_until": _ymd(as_of + pd.Timedelta(days=hold_cal)),
+                }
             return out
 
         cost = holding_cost(sh, hold, cfg)
@@ -236,6 +242,12 @@ def main() -> int:
                   "div_months": div_months.get(c, []),
                   "close": round(float(adj[c].iloc[-1] / ratio[c].iloc[-1]), 2)}   # 未調整の終値（記録の初期値用）
               for c in sorted(used)}
+    # タグをクリックしたときに出す根拠（銘柄 → タグ → 中身）
+    evidence = {}
+    for c in sorted(used):
+        e = {**info.at[c, "evidence"], **news.get(c, {}), **exdiv_ev.get(c, {})}
+        if e:
+            evidence[c] = e
     out = {
         "generated_at": pd.Timestamp.now(tz="Asia/Tokyo").isoformat(timespec="seconds"),
         "price_date": _ymd(as_of),
@@ -252,6 +264,7 @@ def main() -> int:
                     "seconds": round(time.time() - t0)},
         "pairs": rows,
         "stocks": stocks,
+        "evidence": evidence,
     }
     OUT.mkdir(exist_ok=True)
     (OUT / "ranking.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

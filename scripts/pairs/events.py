@@ -48,16 +48,18 @@ def cusum_threshold(half_life: float, days: int, length: int, alpha: float, path
     return _threshold_cache[key]
 
 
-def tdnet_flags(codes: set[str], as_of: pd.Timestamp, lookback_days: int) -> dict[str, list[str]]:
+def tdnet_flags(codes: set[str], as_of: pd.Timestamp, lookback_days: int) -> dict[str, dict[str, list[dict]]]:
+    """銘柄 → {"開示:キーワード": [該当した開示（日付・時刻・タイトル・PDF の URL）]}。"""
     path = STATE / "tdnet_hits.csv"
     if not path.exists():
         return {}
-    h = pd.read_csv(path, dtype={"code": str}, parse_dates=["date"])
-    h = h[(h["date"] >= as_of - pd.Timedelta(days=lookback_days)) & h["code"].isin(codes)]
-    out: dict[str, list[str]] = {}
-    for code, g in h.groupby("code"):
-        kws = sorted({k for ks in g["keywords"] for k in str(ks).split("|")})
-        out[code] = [f"開示:{k}" for k in kws]
+    h = pd.read_csv(path, dtype=str).fillna("")
+    h = h[(pd.to_datetime(h["date"]) >= as_of - pd.Timedelta(days=lookback_days)) & h["code"].isin(codes)]
+    out: dict[str, dict[str, list[dict]]] = {}
+    for _, r in h.sort_values(["date", "time"], ascending=False).iterrows():
+        item = {"date": r["date"], "time": r["time"], "title": r["title"], "url": r.get("url", "")}
+        for k in str(r["keywords"]).split("|"):
+            out.setdefault(r["code"], {}).setdefault(f"開示:{k}", []).append(item)
     return out
 
 

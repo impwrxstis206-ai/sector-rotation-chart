@@ -16,6 +16,7 @@ from common import LATEST, STATE, append_csv, get, load_config, log, read_cp932_
 TAISYAKU = "https://www.taisyaku.jp/data/"
 JPX = "https://www.jpx.co.jp/markets/"
 TDNET = "https://www.release.tdnet.info/inbs/I_list_{page:03d}_{date}.html"
+TDNET_BASE = "https://www.release.tdnet.info/inbs/"
 
 
 def _num(s: pd.Series) -> pd.Series:
@@ -98,16 +99,17 @@ def tdnet(date: str, keywords: list[str]) -> pd.DataFrame:
         except RuntimeError:
             break
         found = re.findall(
-            r'kjTime[^>]*>([^<]*)<.*?kjCode[^>]*>([^<]*)<.*?kjName[^>]*>([^<]*)<.*?kjTitle[^>]*>\s*<a[^>]*>([^<]*)<',
+            r'kjTime[^>]*>([^<]*)<.*?kjCode[^>]*>([^<]*)<.*?kjName[^>]*>([^<]*)<.*?kjTitle[^>]*>\s*<a[^>]*href="([^"]*)"[^>]*>([^<]*)<',
             html, re.S)
         if not found:
             break
-        for tm, code, name, title in found:
+        for tm, code, name, href, title in found:
             hit = [k for k in keywords if k in title]
             if hit:
                 rows.append({"date": date, "time": tm.strip(), "code": code.strip()[:4], "name": name.strip(),
-                             "title": title.strip(), "keywords": "|".join(hit)})
-    return pd.DataFrame(rows, columns=["date", "time", "code", "name", "title", "keywords"])
+                             "title": title.strip(), "keywords": "|".join(hit), "url": TDNET_BASE + href.strip()})
+    # PDF は TDnet に約1か月しか残らない（それ以降はリンク切れになる）
+    return pd.DataFrame(rows, columns=["date", "time", "code", "name", "title", "keywords", "url"])
 
 
 def backfill_tdnet(days: int, keywords: list[str]) -> None:

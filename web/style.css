@@ -236,6 +236,18 @@ footer { margin-top: 12px; }
 .dlg-btns { display: flex; gap: 8px; margin-top: 12px; }
 .dlg-btns span { flex: 1; }
 .dlg-btns button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* タグの根拠 */
+button.ev-tag { font: inherit; font-size: 11px; line-height: 1.5; padding: 0 6px; background: transparent; cursor: pointer; }
+button.ev-tag:hover { background: #e8590c; color: #fff; }
+.ev-dlg { width: min(640px, calc(100vw - 32px)); padding: 0; }
+.ev-dlg #ev-body { padding: 8px 16px 14px; font-size: 14px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.ev-dlg #ev-body p { margin: 6px 0; }
+.ev-table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.ev-table th { text-align: left; color: var(--muted); font-weight: normal; padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
+.ev-table td { padding: 3px 0; }
+.ev-list { padding-left: 18px; margin: 6px 0; }
+.ev-list li { margin: 6px 0; }
+.ev-dlg a { color: var(--accent); }
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

@@ -69,7 +69,11 @@ def append_csv(path: Path, df: pd.DataFrame, key: list[str]) -> int:
         df = df[[tuple(v) not in seen for v in df[key].astype(str).values]]
         if df.empty:
             return 0
-        df.to_csv(path, mode="a", header=False, index=False, encoding="utf-8")
+        if list(old.columns) != list(df.columns):
+            # 列が増えた（例：url の追加）ときは、古い行を空欄で埋めて書き直す
+            pd.concat([old, df.astype(str)], ignore_index=True).to_csv(path, index=False, encoding="utf-8")
+        else:
+            df.to_csv(path, mode="a", header=False, index=False, encoding="utf-8")
     else:
         df.to_csv(path, index=False, encoding="utf-8")
     return len(df)
