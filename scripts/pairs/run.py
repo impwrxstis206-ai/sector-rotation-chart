@@ -223,6 +223,9 @@ def main() -> int:
                    "rolling": f"{st['rolling_count']}窓 × {st['rolling_step']}日", "long_mode": cfg["long"]["mode"],
                    "score_mode": cfg["score"]["mode"], "min_turnover_mil": uni_cfg["min_turnover_mil"],
                    "clustering": cfg["groups"]["clustering"]["enabled"]},
+        # 画面の「見方」で、実際に使った閾値・料率を表示するため設定をそのまま渡す
+        "config": {k: cfg[k] for k in ("universe", "short", "long", "groups", "stats", "entry", "costs", "risk",
+                                       "score", "events", "backtest")},
         "summary": {"universe": len(meta), "tested": len(cands), "passed": len(rows),
                     "by_kind": dict(kinds), "rejected": dict(reasons.most_common()),
                     "seconds": round(time.time() - t0)},

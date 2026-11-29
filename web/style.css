@@ -181,6 +181,33 @@ footer { margin-top: 12px; }
   .detail-grid { grid-template-columns: 1fr; }
   .dchart { height: 240px; }
 }
+/* 説明（見方） */
+.help-i {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; margin-left: 2px; vertical-align: 1px;
+  border-radius: 50%; border: 1px solid var(--muted); background: transparent;
+  color: var(--muted); font-size: 10px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.help-i:hover { border-color: var(--accent); color: var(--accent); }
+#help {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+}
+#help::backdrop { background: rgba(0, 0, 0, .5); }
+.help-head {
+  position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+}
+#help-body { padding: 4px 16px 16px; overflow-y: auto; max-height: calc(100vh - 110px); font-size: 14px; }
+#help-body h3 { font-size: 15px; margin: 18px 0 6px; padding: 2px 6px; border-left: 3px solid var(--accent); scroll-margin-top: 8px; transition: background .6s; }
+#help-body h3.flash { background: var(--grid); }
+#help-body ul, #help-body ol { padding-left: 20px; margin: 4px 0; }
+#help-body li { margin: 3px 0; }
+#help-body p { margin: 4px 0; }
+#help-body .formula {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; display: inline-block;
+}
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

@@ -25,6 +25,12 @@
   const tags = (list, cls = 'warn') => (list || []).map((f) => `<span class="tag ${cls}">${esc(f)}</span>`).join('');
 
   const KIND = { cluster: '業種横断', structural: '構造的' };
+  // 表の見出し → 「見方」の節
+  const HELP = {
+    group: 'group', long: 'events', short: 'events', score: 'score', edge_pct: 'edge', cost_pct: 'cost',
+    pass_rate: 'pass', pvalue: 'pvalue', half_life: 'hl', absz: 'z', beta: 'beta', beta_cv: 'betacv',
+    short_risk: 'risk', n_events: 'events', bt_total: 'bt', corr: 'corr',
+  };
 
   // [見出し, ソートキー, セルの描画, 左寄せ, 説明]
   const COLS = [
@@ -77,7 +83,8 @@
   function render() {
     const d = ps.data;
     $('#p-table thead').innerHTML = '<tr>' + COLS.map(([h, k, , left, title]) =>
-      `<th class="${left ? 'l' : ''}${k === ps.sortKey ? ' sorted' : ''}" data-k="${k || ''}"${title ? ` title="${title}"` : ''}>${h}${k === ps.sortKey ? (ps.sortDesc ? ' ▼' : ' ▲') : ''}</th>`).join('') + '</tr>';
+      `<th class="${left ? 'l' : ''}${k === ps.sortKey ? ' sorted' : ''}" data-k="${k || ''}"${title ? ` title="${title}"` : ''}>${h}${k === ps.sortKey ? (ps.sortDesc ? ' ▼' : ' ▲') : ''}` +
+      `${HELP[k] ? ` <button class="help-i" data-help="${HELP[k]}" title="${h}の説明">?</button>` : ''}</th>`).join('') + '</tr>';
     const list = rows();
     $('#p-table tbody').innerHTML = list.map((p, i) =>
       `<tr data-id="${p.id}"${p.id === ps.open ? ' class="sel"' : ''}>` + COLS.map(([, , f, left]) => `<td class="${left ? 'l' : ''}">${f(p, i)}</td>`).join('') + '</tr>').join('')
@@ -88,7 +95,8 @@
     $('#p-info').innerHTML =
       `株価 <b>${d.price_date}</b> 時点（計算 ${d.generated_at.replace('T', ' ').slice(0, 16)}）｜ ` +
       `対象 ${s.universe} 銘柄で ${s.tested} 組を検定 → <b>${s.passed}</b> 組が合格${kinds ? `（${kinds}）` : ''}・表示 ${list.length} 組<br>` +
-      `<span class="small">不合格の内訳：${rej || 'なし'}／ロング側：${d.params.long_mode === 'margin' ? '信用買い' : '現物'}／行をタップで詳細</span>`;
+      `<span class="small">不合格の内訳：${rej || 'なし'}／ロング側：${d.params.long_mode === 'margin' ? '信用買い' : '現物'}／行をタップで詳細／` +
+      `<button class="help-i" data-help="flow">?</button> 判定の流れ <button class="help-i" data-help="update">?</button> 更新タイミング</span>`;
   }
 
   // ---- 詳細画面 ----

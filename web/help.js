@@ -1,0 +1,226 @@
+'use strict';
+
+// 「見方」の説明ダイアログ。window.openHelp(tab, sectionId) で開く。
+// ペアの説明に出す閾値・料率は、日次バッチが ranking.json に書き出した設定（config）から取る。
+(() => {
+  const $ = (s) => document.querySelector(s);
+  let pairsCfg = null;
+
+  async function loadPairsCfg() {
+    if (pairsCfg) return pairsCfg;
+    for (const root of ['', '../']) {
+      try {
+        const r = await fetch(root + 'pairs/ranking.json', { cache: 'no-cache' });
+        if (r.ok) { pairsCfg = (await r.json()).config || null; return pairsCfg; }
+      } catch (_) { /* 次の場所を試す */ }
+    }
+    return null;
+  }
+
+  // 設定値の取り出し（無ければ「設定値」と表示）
+  const v = (cfg, path, fmt = (x) => x) => {
+    const val = path.split('.').reduce((o, k) => (o == null ? o : o[k]), cfg);
+    return val == null ? '（設定値）' : `<b>${fmt(val)}</b>`;
+  };
+  const pct = (x) => `${+(x * 100).toFixed(2)}%`;
+
+  // 次回の定期実行（平日 JST 18:30）の目安
+  function nextPairsRun() {
+    const now = new Date(Date.now() + 9 * 3600e3);   // JST を UTC の器で扱う
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 18, 30));
+    if (now >= d) d.setUTCDate(d.getUTCDate() + 1);
+    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${'日月火水木金土'[d.getUTCDay()]}）18:30`;
+  }
+
+  const UPDATE_COMMON = `
+    <p class="small muted">更新は GitHub Actions（GitHub の無料の自動実行サービス）が行っています。GitHub は、利用の少ないリポジトリの定期実行を後回しにしたり間引いたりするため、予定時刻どおりには動きません。</p>`;
+
+  function rotationHelp() {
+    return `
+    <h3 id="h-update">更新タイミング</h3>
+    <ul>
+      <li>設定上は、平日の取引時間中（9:05〜15:40）に30分ごと、引け後（16:30）に1回、データを取り直します。</li>
+      <li><b>実際は1日に数回（夕方〜深夜）しか動いていません。</b>GitHub が定期実行を間引くためです。日中の推移をリアルタイムに近い形で見る用途には向きません。</li>
+      <li>右上の「データ更新」が、最後にデータを取り直した時刻です。ページを開いたままにすると、10分ごとに最新のデータを読み込み直します。</li>
+      <li>株価は Yahoo Finance から取得しています（遅延あり）。</li>
+    </ul>${UPDATE_COMMON}
+
+    <h3 id="h-rs">TOPIX比（相対強度）</h3>
+    <p>基準時点を 0% として、各業種ETFが TOPIX（1306）よりどれだけ強かったかを表します。</p>
+    <p class="formula">RS(t) = (P(t) ÷ P₀) ÷ (B(t) ÷ B₀) − 1</p>
+    <p>P は業種ETF、B は TOPIX連動ETF（1306）の終値、₀ は基準時点の値です。プラスなら基準時点以降 TOPIX を上回っている（資金が入っている側）、マイナスなら下回っています。「単純変化率」に切り替えると P(t) ÷ P₀ − 1 を表示します。</p>
+
+    <h3 id="h-base">基準点</h3>
+    <ul>
+      <li>指定した日時に足が無い場合（昼休み・休場日など）は、その時刻以前で一番近い足の終値を基準にします。実際に使った足は、操作欄の下に表示しています。</li>
+      <li>「今日の寄り」は当日最初の足の<b>終値</b>（30分足なら 9:00〜9:30 の終値）です。</li>
+      <li>「グラフのクリックで基準点を設定」をオンにすると、グラフ上のクリックした位置を基準点にできます。</li>
+    </ul>
+
+    <h3 id="h-ranking">ランキング</h3>
+    <ul>
+      <li><b>バー</b>：終点時点の RS を大きい順に並べています。</li>
+      <li><b>▲▼の数字（傾き）</b>：直近 N 本で RS がどれだけ変化したか（ポイント）。▲は直近で TOPIX に対して強くなっている（資金流入が加速）、▼は弱くなっていることを示します。</li>
+      <li>行をタップすると、その業種の線の表示・非表示を切り替えます。「ペア」を押すと、その業種のペアトレード候補を開きます。</li>
+    </ul>
+
+    <h3 id="h-color">色と線</h3>
+    <ul>
+      <li>業種群ごとに色をそろえています：<b>緑</b>＝ディフェンシブ、<b>橙〜赤</b>＝景気敏感、<b>青</b>＝金融、<b>紫〜桃</b>＝ハイテク。</li>
+      <li>半導体ETF（200A・2644）は「半導体を強調」で太線になります。</li>
+      <li>出来高の少ない業種ETFは約定の無い足があります。その足は前の足の終値で埋め、ツールチップに「約定なし」と表示します。</li>
+    </ul>`;
+  }
+
+  function pairsHelp(c) {
+    return `
+    <h3 id="h-update">更新タイミング</h3>
+    <ul>
+      <li>平日の大引け後、<b>日本時間 18:30</b> に1日1回、ランキングを計算し直す設定です。次回の予定は <b>${nextPairsRun()}</b> です。</li>
+      <li><b>GitHub の都合で、数時間遅れることがよくあります。</b>夜〜翌朝のどこかで更新されると考えてください。</li>
+      <li>表の上の「株価 ○○ 時点」が使った終値の日付、「計算」が計算した時刻です。</li>
+      <li>逆日歩・制限措置などの日証金のデータは、公表の時刻の都合で、前の営業日の分になることがあります。</li>
+      <li>計算はすべて決まった式で行っており、AI は使っていません。</li>
+    </ul>${UPDATE_COMMON}
+
+    <h3 id="h-flow">判定の流れ</h3>
+    <ol>
+      <li><b>① 取引できる銘柄に絞る</b>：市場 ${v(c, 'universe.markets', (x) => x.join('・'))}、直近 ${v(c, 'universe.turnover_days')} 日の平均売買代金 ${v(c, 'universe.min_turnover_mil', (x) => `${x}百万円`)} 以上、株価の履歴 ${v(c, 'universe.min_history_days')} 日以上。</li>
+      <li><b>② 候補ペアを作る</b>：全銘柄の総当たりはしません（偶然の「当たり」が大量に出るのを防ぐため）。次の3つだけを候補にします。
+        <ul>
+          <li>同じ <b>33業種</b> の中の組み合わせ</li>
+          <li>PCA とクラスタリング（OPTICS）で見つけた「業種をまたいで似た動きをするグループ」の中の組み合わせ（<b>業種横断</b>）</li>
+          <li>config/structural_pairs.csv に登録した親子上場などのペア（<b>構造的</b>）</li>
+        </ul>
+        さらに、直近 ${v(c, 'stats.formation_days')} 日の日次リターンの相関が ${v(c, 'groups.min_return_corr')} 未満の組み合わせは検定しません（構造的ペアは除く）。</li>
+      <li><b>③ 統計で選ぶ</b>：次をすべて満たすペアだけを残します。
+        <ul>
+          <li>共和分検定の p 値 ≤ ${v(c, 'stats.adf_pvalue_max')}</li>
+          <li>半減期が ${v(c, 'stats.half_life_min')}〜${v(c, 'stats.half_life_max')} 日</li>
+          <li>Hurst 指数 &lt; ${v(c, 'stats.hurst_max')}</li>
+          <li>合格率 ≥ ${v(c, 'stats.rolling_pass_rate_min', pct)}</li>
+          <li>想定保有日数（半減期 × ${v(c, 'stats.holding_multiplier')}）が、信用の返済期限 ${v(c, 'stats.margin_deadline_days')} 営業日から余裕 ${v(c, 'stats.deadline_buffer_days')} 日を引いた日数以内</li>
+        </ul></li>
+      <li><b>④ 売る側をチェックする</b>：現在のスプレッドの向きで「どちらを売るか」を決め、売る側が貸借銘柄（制度信用）か、一般信用の登録銘柄であることを確認します。売る側に ${v(c, 'short.exclude_flags', (x) => x.join('・'))} が付いていれば除外します。</li>
+      <li><b>⑤ コストを引いて順位を付ける</b>：スコア（下記）の大きい順に並べます。</li>
+    </ol>
+
+    <h3 id="h-score">スコア</h3>
+    <p>コストを差し引いた後の期待リターン（%）です。順位はこの値で付けています。</p>
+    <p class="formula">スコア ＝ 取れる幅 × 合格率 − コスト</p>
+    <p>「平均まで戻ったときに取れる値幅」を、「この関係が続いている確率の代わり（合格率）」で割り引き、保有中にかかる費用を引いたものです。${c && c.score && c.score.mode === 'sharpe' ? '現在は、これをスプレッドの標準偏差で割った値（リスク当たりの効率）で並べています。' : ''}値幅の大きい（値動きの激しい）ペアほど高く出やすい点に注意してください。</p>
+
+    <h3 id="h-edge">取れる幅</h3>
+    <p class="formula">取れる幅 ＝ (|Z| − ${v(c, 'entry.z_exit')}) × スプレッドの標準偏差</p>
+    <p>今の乖離が、手仕舞いの水準（Z = ${v(c, 'entry.z_exit')}）まで戻ったときに得られる値幅の目安です。スプレッドの式の銘柄A（β を掛けない側。詳細画面のグラフの凡例に出ます）の建玉金額に対する%で表します。スコア・コストも同じ基準です。</p>
+
+    <h3 id="h-cost">コスト</h3>
+    <p>想定保有期間（半減期 × ${v(c, 'stats.holding_multiplier')} 営業日）の間にかかる費用の合計です。</p>
+    <ul>
+      <li>売る側の貸株料：制度信用 ${v(c, 'costs.lending_fee_seido', pct)}／一般信用 ${v(c, 'costs.lending_fee_ippan', pct)}（年率）</li>
+      <li>売る側の逆日歩：現在の逆日歩を年率に直し、保有中に続く割合 ${v(c, 'costs.gyakuhibu_weight')} を掛けたもの</li>
+      <li>買う側の買方金利：ロング側を信用買いにした場合だけ ${v(c, 'costs.buy_interest', pct)}（年率）。現在の設定は<b>${c && c.long ? (c.long.mode === 'margin' ? '信用買い' : '現物') : '（設定値）'}</b>です。</li>
+      <li>売買手数料 ${v(c, 'costs.commission_rate', pct)}＋スリッページ ${v(c, 'costs.slippage_rate', pct)}（片道）× 2銘柄 × 往復</li>
+      <li>配当落調整金は、配当調整済みの株価でスプレッドを計算しているため、別には計上していません。</li>
+    </ul>
+    <p class="small muted">料率は config/pairs.yaml の costs で変えられます。お使いの証券会社の現行料率に合わせてください。</p>
+
+    <h3 id="h-pass">合格率（最重要）</h3>
+    <p>共和分検定の期間（${v(c, 'stats.formation_days')} 日）を ${v(c, 'stats.rolling_step')} 日ずつ過去へずらした ${v(c, 'stats.rolling_count')} 個の期間（窓）のうち、p 値が ${v(c, 'stats.adf_pvalue_max')} 以下だった割合です。一時的に関係が成り立っただけのペアを除くための、最も重要な指標です。詳細画面の「ローリング p 値」の棒グラフで、窓ごとの結果を見られます。</p>
+
+    <h3 id="h-pvalue">p値（共和分検定）</h3>
+    <p>直近 ${v(c, 'stats.formation_days')} 日の対数株価で、Engle-Granger 共和分検定を行った結果です。「2銘柄の価格差（スプレッド）が一定の水準のまわりを行き来する関係」がどれだけ確からしいかを表し、小さいほど確からしくなります。どちらを基準にするかで結果が変わるため、両方向で検定して小さい方を採っています。</p>
+
+    <h3 id="h-hl">半減期・保有日数</h3>
+    <p>スプレッドの乖離が半分に戻るまでの営業日数の目安です。スプレッドの日々の変化を前日の水準で回帰し（Δs = λ·s + c）、半減期 ＝ −ln2 ÷ λ で求めます。「保有」は、これに ${v(c, 'stats.holding_multiplier')} を掛けた想定保有日数です。</p>
+
+    <h3 id="h-z">Z（乖離の大きさ）</h3>
+    <p>今のスプレッドが、直近 ${v(c, 'stats.formation_days')} 日の平均から標準偏差の何倍離れているかを示します。絶対値が大きいほど乖離が大きく、表の「売」側が割高、「買」側が割安になっています。符号は内部の計算の向きによるものなので、売買の向きは表の「買」「売」で判断してください。</p>
+
+    <h3 id="h-beta">β（ヘッジ比率）</h3>
+    <p>スプレッド ＝ log(銘柄A) − β × log(銘柄B) − α の β で、直近 ${v(c, 'stats.formation_days')} 日の回帰（最小二乗法）で求めます。銘柄Aを1建てるとき、銘柄Bをβの金額だけ反対に建てると、2銘柄の共通の値動きを打ち消せる、という目安です。</p>
+
+    <h3 id="h-betacv">βブレ</h3>
+    <p>合格率と同じ ${v(c, 'stats.rolling_count')} 個の窓で β を求め、そのばらつき（標準偏差 ÷ 平均の絶対値）を出したものです。小さいほどヘッジ比率が安定していて、建て方を決めやすいペアです。</p>
+
+    <h3 id="h-risk">逆日歩リスク（0〜100）</h3>
+    <p>売る側の銘柄について、逆日歩（品貸料）が発生しやすいかを点数にしたものです。</p>
+    <ul>
+      <li>現在、逆日歩が付いている：${v(c, 'risk.w_current')} 点</li>
+      <li>日証金の注意喚起が出ている：${v(c, 'risk.w_caution')} 点</li>
+      <li>貸借倍率（融資残 ÷ 貸株残）が 1 倍未満：${v(c, 'risk.w_ratio')} 点</li>
+      <li>直近 ${v(c, 'risk.history_lookback_days')} 日に逆日歩が付いた日の割合 × ${v(c, 'risk.w_history')} 点</li>
+    </ul>
+    <p class="small muted">日証金の公開データは直近1日分しかないため、2026年11月から毎日記録を貯めています。貯まるほど、最後の「割合」の精度が上がります。</p>
+
+    <h3 id="h-events">イベント・銘柄の下のタグ</h3>
+    <ul>
+      <li><b>構造変化の疑い</b>：直近 ${v(c, 'events.cusum_days')} 日のスプレッドが、平均回帰では説明しにくいほど片側に偏っています（CUSUM という方法）。同じ半減期の模擬データで、正常なペアを誤って判定する割合が ${v(c, 'events.cusum_alpha', pct)} になる線を超えたら表示します。関係が崩れ始めている可能性があります。半減期の長いペアでは見逃しやすい点に注意してください。</li>
+      <li><b>開示:○○</b>：直近 ${v(c, 'events.tdnet_lookback_days')} 日に、その銘柄の適時開示（TDnet）のタイトルに「公開買付」「業績予想の修正」などのキーワードがあったことを示します。</li>
+      <li><b>権利落ち○/○頃</b>：過去の配当落ちの月から推定した次の権利落ち日が、想定保有期間中に来ることを示します。権利日の前後は逆日歩が跳ねやすく、配当落調整金も発生します。</li>
+      <li><b>逆日歩発生中</b>：現在、日証金の品貸料（逆日歩）が付いています。</li>
+      <li><b>貸借倍率1倍割れ</b>：貸株残が融資残より多く、株不足（逆日歩）になりやすい状態です。</li>
+      <li><b>注意喚起</b>：日証金が貸借取引の注意喚起を出しています。</li>
+      <li><b>申込停止・増担保・日々公表</b>：売る側にこれらが付いたペアは、最初から除外しています（買う側に付いている場合は表示のみ）。</li>
+      <li><b>制度／一般</b>：売る側を制度信用（貸借銘柄）で売るか、一般信用（config/general_margin.csv に登録した銘柄）で売るかを示します。</li>
+    </ul>
+
+    <h3 id="h-group">業種・業種横断・構造的</h3>
+    <p>上段はペアを組んだグループ（33業種名、またはクラスタ番号）、下段は17業種です。<b>業種横断</b>は、PCA（主成分分析）で各銘柄の値動きの特徴を数値にし、OPTICS でクラスタに分けて見つけた、業種が違っても似た動きをするペアです。<b>構造的</b>は手入力で登録したペアです。</p>
+
+    <h3 id="h-corr">相関</h3>
+    <p>直近 ${v(c, 'stats.formation_days')} 日の日次リターンの相関係数です。候補を絞るための足切り（${v(c, 'groups.min_return_corr')} 以上）に使っています。相関が高くても共和分があるとは限らないため、順位には使っていません。</p>
+
+    <h3 id="h-bt">BT（バックテスト）</h3>
+    <p>詳細画面のバックテストの通算損益（銘柄A の建玉金額に対する%。銘柄B は β 倍の金額を建てる前提）と売買回数です。</p>
+    <ul>
+      <li>直近 ${v(c, 'backtest.test_days')} 営業日を対象に、各日の時点では<b>その日より前のデータだけ</b>で β・平均・標準偏差を推定します（${v(c, 'backtest.refit_every')} 日ごとに推定し直す「ウォークフォワード」）。</li>
+      <li>|Z| ≥ ${v(c, 'backtest.z_entry')} で建て、Z が ${v(c, 'backtest.z_exit')} まで戻る、|Z| ≥ ${v(c, 'backtest.z_stop')}（損切り）、保有が半減期の ${v(c, 'backtest.max_hold_multiplier')} 倍（期限）のいずれかで手仕舞います。</li>
+      <li>売買手数料・スリッページ・貸株料・逆日歩（現在値で推定）・買方金利（信用買い時）を差し引いています。</li>
+    </ul>
+    <p class="warn-note small">⚠ ペアは「今の時点で共和分が成り立っている」ことを条件に選んでいるため、過去の成績は実際より良く見えます（選択バイアス）。上場廃止になった銘柄も含まれません。参考程度にしてください。</p>
+
+    <h3 id="h-detail">詳細画面のグラフ</h3>
+    <ul>
+      <li><b>スプレッドと ±1σ・±2σ</b>：log(銘柄A) − β·log(銘柄B) の平均からの乖離（%）です。±2σ の外に出ると、乖離が大きい状態です。</li>
+      <li><b>ローリング β と p 値</b>：合格率の計算に使った窓ごとの β（線）と p 値（棒）です。赤い棒は合格（p 値 ≤ ${v(c, 'stats.adf_pvalue_max')}）、灰色は不合格です。最近の窓で不合格が増えていたら、関係が弱まっているサインです。</li>
+      <li><b>バックテスト</b>：上の BT の内容の損益曲線と、売買の一覧です。</li>
+    </ul>
+
+    <h3 id="h-caution">注意</h3>
+    <p>統計的な関係は将来も続くとは限りません。決算・TOB・増資・経営統合などで急に崩れることがあります。決算予定日はまだ判定に入っていません。最終的な売買の判断はご自身で行ってください。</p>`;
+  }
+
+  async function openHelp(tab, section) {
+    const dlg = $('#help');
+    const pairs = tab === 'pairs';
+    $('#help-title').textContent = pairs ? 'ペアトレードの見方' : 'ローテーションの見方';
+    $('#help-body').innerHTML = pairs ? pairsHelp(await loadPairsCfg()) : rotationHelp();
+    if (!dlg.open) dlg.showModal();
+    const target = section && document.getElementById(`h-${section}`);
+    if (target) {
+      target.scrollIntoView({ block: 'start' });
+      target.classList.add('flash');
+      setTimeout(() => target.classList.remove('flash'), 1200);
+    } else {
+      $('#help-body').scrollTop = 0;
+    }
+  }
+
+  window.openHelp = openHelp;
+  // #pairs?help=score のように URL で説明の節を直接開ける
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (q.get('help')) openHelp(location.hash.startsWith('#pairs') ? 'pairs' : 'rotation', q.get('help'));
+  $('#help-btn').addEventListener('click', () => openHelp(location.hash.startsWith('#pairs') ? 'pairs' : 'rotation'));
+  $('#help-close').addEventListener('click', () => $('#help').close());
+  // 背景（ダイアログの外側）をクリックしても閉じる
+  $('#help').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+  // 本文中の ? ボタン（data-help）から開く
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-help]');
+    if (!b) return;
+    e.stopPropagation();
+    openHelp(b.dataset.helpTab || 'pairs', b.dataset.help);
+  }, true);
+})();

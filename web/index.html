@@ -22,6 +22,7 @@
     <h1>セクターローテーション <small>TOPIX比 相対強度</small></h1>
     <div class="header-right">
       <div id="updated" class="muted"></div>
+      <button id="help-btn" title="指標の説明・判定ロジック・更新タイミング">？ 見方</button>
       <button id="theme" title="表示テーマの切替"></button>
     </div>
   </header>
@@ -68,7 +69,7 @@
     </section>
     <aside class="ranking">
       <div class="rank-head">
-        <h2>ランキング</h2>
+        <h2>ランキング <button class="help-i" data-help="ranking" data-help-tab="rotation">?</button></h2>
         <label>傾き <select id="slope-n">
           <option value="1">直近1本</option>
           <option value="3">直近3本</option>
@@ -113,10 +114,10 @@
       </div>
       <div id="d-summary" class="info"></div>
       <div class="detail-grid">
-        <div><h3>スプレッドと ±1σ・±2σ</h3><div id="d-spread" class="dchart"></div></div>
-        <div><h3>ローリング β と共和分の p 値</h3><div id="d-rolling" class="dchart"></div></div>
+        <div><h3>スプレッドと ±1σ・±2σ <button class="help-i" data-help="detail">?</button></h3><div id="d-spread" class="dchart"></div></div>
+        <div><h3>ローリング β と共和分の p 値 <button class="help-i" data-help="detail">?</button></h3><div id="d-rolling" class="dchart"></div></div>
         <div class="wide">
-          <h3>ウォークフォワード・バックテスト（コスト込み）</h3>
+          <h3>ウォークフォワード・バックテスト（コスト込み） <button class="help-i" data-help="bt">?</button></h3>
           <div id="d-bt-stats" class="info"></div>
           <div id="d-equity" class="dchart"></div>
           <p class="small warn-note">⚠ このペアは「今の時点で共和分が成り立っている」ことを条件に選ばれています。そのため過去の成績は実際より良く見えます（選択バイアス）。また上場廃止になった銘柄を含まないため、TOB や経営統合で崩れたペアは検証に入っていません。成績は参考程度にしてください。</p>
@@ -127,27 +128,19 @@
     <section class="table-wrap">
       <table id="p-table"><thead></thead><tbody></tbody></table>
     </section>
-    <details class="legend notes">
-      <summary>指標の見方</summary>
-      <ul class="small">
-        <li><b>スコア</b>：コストを引いた後の期待リターン（%）＝ 取れる幅 × 合格率 − コスト。順位はこれで付けています。</li>
-        <li><b>取れる幅</b>：（|Z| − 手仕舞いのZ）× スプレッドの標準偏差。平均まで戻ったときに取れる値幅の目安です。</li>
-        <li><b>合格率</b>：過去の複数の期間（窓）のうち、共和分が有意だった割合。最も重要な指標です。</li>
-        <li><b>p値</b>：直近の期間での Engle-Granger 共和分検定。小さいほど、2銘柄が一緒に動く関係が強いことを示します。</li>
-        <li><b>半減期</b>：スプレッドの乖離が半分に戻るまでの営業日数の目安です。<b>保有</b>は、それに係数を掛けた想定保有日数です。</li>
-        <li><b>Z</b>：スプレッドが平均から標準偏差の何倍離れているか。絶対値が大きいほど乖離が大きく、表のショート側が割高・ロング側が割安になっています（符号は内部の回帰の向きによるもので、売買の向きは表の列で判断してください）。</li>
-        <li><b>βブレ</b>：期間ごとのヘッジ比率のばらつき（変動係数）。小さいほど安定しています。</li>
-        <li><b>逆日歩</b>：ショート側の逆日歩リスク（0〜100）。現在の逆日歩・注意喚起・貸借倍率・蓄積した履歴から計算します。</li>
-        <li><b>イベント</b>：「構造変化の疑い」は、直近40日のスプレッドが平均回帰では説明しにくいほど片側に偏っていることを示します（同じ半減期の模擬データで、正常なペアの誤判定が約5%になる水準）。半減期が長いペアでは見逃しやすい点に注意してください。銘柄の下には、適時開示のキーワード（直近30日）と、想定保有期間中の権利落ち予定を表示します。</li>
-        <li><b>BT</b>：詳細画面のバックテストの通算損益（y 銘柄の建玉に対する%）と売買回数。選択バイアスがあるため参考程度です。</li>
-        <li><b>業種横断</b>：PCA とクラスタリングで見つけた、業種をまたいで似た動きをするペアです。<b>構造的</b>は config/structural_pairs.csv に登録したペアです。</li>
-        <li>行をタップすると詳細画面が開きます。</li>
-        <li>統計的な関係は将来も続くとは限りません。決算・TOB・増資などで崩れることがあります。売買の判断はご自身で行ってください。</li>
-      </ul>
-    </details>
+    <p class="muted small">各指標の意味・判定のロジック・更新タイミングは、右上の「？ 見方」か、表の見出しの <span class="help-i">?</span> から開けます。行をタップすると詳細画面が開きます。</p>
   </div>
 
+  <dialog id="help">
+    <div class="help-head">
+      <h2 id="help-title"></h2>
+      <button id="help-close">閉じる</button>
+    </div>
+    <div id="help-body"></div>
+  </dialog>
+
   <script src="app.js"></script>
+  <script src="help.js"></script>
   <script src="pairs.js"></script>
 </body>
 </html>
