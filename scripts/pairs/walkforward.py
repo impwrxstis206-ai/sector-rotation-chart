@@ -58,16 +58,22 @@ def _work(args):
     return {k: r[k] for k in ("y", "x", "beta", "alpha", "spread_sd", "half_life", "z", "pass_rate", "pvalue")}
 
 
-def screen_all(logp, turnover, meta, cfg, rebal: list[int], rescreen: bool) -> dict[int, list[dict]]:
+def need_days(cfg: dict) -> int:
+    st = cfg["stats"]
+    return max(cfg["universe"]["min_history_days"], st["formation_days"] + (st["rolling_count"] - 1) * st["rolling_step"])
+
+
+def screen_all(logp, turnover, meta, cfg, rebal: list[int], rescreen: bool, profile: str = "base") -> dict[int, list[dict]]:
     uni_cfg, st = cfg["universe"], cfg["stats"]
     scfg = copy.deepcopy(cfg)
     scfg["groups"]["clustering"]["enabled"] = cfg["walkforward"]["use_clustering"]
-    CACHE.mkdir(parents=True, exist_ok=True)
+    cache = CACHE / profile
+    cache.mkdir(parents=True, exist_ok=True)
     out = {}
-    need = max(uni_cfg["min_history_days"], st["formation_days"] + (st["rolling_count"] - 1) * st["rolling_step"])
+    need = need_days(cfg)
     todo = []
     for t in rebal:
-        f = CACHE / f"{logp.index[t]:%Y%m%d}.pkl"
+        f = cache / f"{logp.index[t]:%Y%m%d}.pkl"
         if f.exists() and not rescreen:
             out[t] = pickle.loads(f.read_bytes())
         else:
@@ -90,8 +96,8 @@ def screen_all(logp, turnover, meta, cfg, rebal: list[int], rescreen: bool) -> d
                 if r and "fail" not in r:
                     passed.append({**r, "group": group, "corr": corr})
             out[t] = {"universe": len(ok), "tested": len(cands), "passed": passed}
-            (CACHE / f"{logp.index[t]:%Y%m%d}.pkl").write_bytes(pickle.dumps(out[t]))
-            log.info("%s: ユニバース %d・検定 %d・合格 %d（%.0f 秒）", f"{logp.index[t]:%Y-%m-%d}", len(ok), len(cands),
+            (cache / f"{logp.index[t]:%Y%m%d}.pkl").write_bytes(pickle.dumps(out[t]))
+            log.info("[%s] %s: ユニバース %d・検定 %d・合格 %d（%.0f 秒）", profile, f"{logp.index[t]:%Y-%m-%d}", len(ok), len(cands),
                      len(passed), time.time() - t0)
     return out
 
@@ -226,13 +232,22 @@ def simulate(cfg: dict, logp: pd.DataFrame, price: pd.DataFrame, screens: dict, 
     return {"equity": pd.Series(equity, index=dates[start: start + len(equity)]), "trades": trades}
 
 
-def stats(res: dict, bench: pd.Series, cap: float) -> dict:
+def stats(res: dict, bench: pd.Series, cap: float, lo: str | None = None, hi: str | None = None) -> dict:
+    """lo〜hi（建てた日で区切る。資産の推移も同じ期間）の成績。"""
     eq = res["equity"]
+    if lo:
+        eq = eq.loc[lo:]
+    if hi:
+        eq = eq.loc[:hi]
+    cap = float(eq.iloc[0])
     r = eq.pct_change().dropna()
     years = len(eq) / 245
     dd = (eq / eq.cummax() - 1).min()
     tr = pd.DataFrame(res["trades"])
+    if len(tr):
+        tr = tr[(tr["in"] >= (lo or "")) & (tr["in"] <= (hi or "9999"))]
     out = {
+        "period": [f"{eq.index[0]:%Y-%m-%d}", f"{eq.index[-1]:%Y-%m-%d}"],
         "total_pct": round((eq.iloc[-1] / cap - 1) * 100, 2),
         "cagr_pct": round(((eq.iloc[-1] / cap) ** (1 / years) - 1) * 100, 2),
         "max_dd_pct": round(dd * 100, 2),
@@ -273,24 +288,33 @@ def main() -> int:
     info = short_info(pd.Series(meta.index), cfg)
     shortable = set(info.index[info["taishaku"] | info["general"]])
 
-    first = st["formation_days"] + (st["rolling_count"] - 1) * st["rolling_step"] + 5
+    profiles = {name: merge(cfg, ov) for name, ov in wf.get("screens", {"base": {}}).items()}
+    used = {v.get("screen", "base") for v in wf["variants"]}
+    first = max(need_days(profiles[p]) for p in used) + 5
     rebal = list(range(first, len(adj.index) - 1, wf["rebalance_every"]))
-    log.info("検証期間 %s 〜 %s（%d 営業日、スクリーニング %d 回）", f"{adj.index[first]:%Y-%m-%d}", f"{adj.index[-1]:%Y-%m-%d}",
-             len(adj.index) - first, len(rebal))
-    screens = screen_all(logp, turnover, meta, cfg, rebal, "--rescreen" in sys.argv)
+    log.info("検証期間 %s 〜 %s（%d 営業日、スクリーニング %d 回 × %d 条件）", f"{adj.index[first]:%Y-%m-%d}",
+             f"{adj.index[-1]:%Y-%m-%d}", len(adj.index) - first, len(rebal), len(used))
+    screens = {p: screen_all(logp, turnover, meta, profiles[p], rebal, "--rescreen" in sys.argv, p) for p in sorted(used)}
 
+    hold = wf.get("holdout_from")
+    dev_end = f"{pd.Timestamp(hold) - pd.Timedelta(days=1):%Y-%m-%d}" if hold else None
     bench_eq = bench.iloc[rebal[0]:] / bench.iloc[rebal[0]] * wf["initial_capital"]
     variants = []
     for v in wf["variants"]:
-        vcfg = merge(cfg, v["overrides"])
-        res = simulate(vcfg, logp, adj, screens, rebal, shortable)
+        prof = v.get("screen", "base")
+        vcfg = merge(profiles[prof], v["overrides"])
+        res = simulate(vcfg, logp, adj, screens[prof], rebal, shortable)
         s = stats(res, bench, wf["initial_capital"])
-        log.info("%-18s 通算 %+7.2f%%  年率 %+6.2f%%  最大DD %6.2f%%  売買 %4d  勝率 %s  平均 %s%%（95%%: %s）",
-                 v["name"], s["total_pct"], s["cagr_pct"], s["max_dd_pct"], s["trades"], s.get("win_rate"),
-                 s.get("avg_trade_pct"), s.get("avg_trade_ci95"))
+        seg = {"開発用": stats(res, bench, wf["initial_capital"], None, dev_end),
+               "確認用": stats(res, bench, wf["initial_capital"], hold, None)} if hold else {}
+        for label, x in [("全期間", s), *seg.items()]:
+            log.info("%-16s %-4s 通算 %+7.2f%%  年率 %+6.2f%%  最大DD %6.2f%%  売買 %4d  勝率 %s  平均 %s%%（95%%: %s）",
+                     v["name"], label, x["total_pct"], x["cagr_pct"], x["max_dd_pct"], x["trades"], x.get("win_rate"),
+                     x.get("avg_trade_pct"), x.get("avg_trade_ci95"))
         eq = res["equity"]
         weekly = eq.iloc[::5]
-        variants.append({"name": v["name"], "overrides": v["overrides"], "stats": s,
+        variants.append({"name": v["name"], "screen": prof, "overrides": v["overrides"], "stats": s, "segments": seg,
+                         "avg_passed": round(np.mean([len(screens[prof][t]["passed"]) for t in rebal]), 1),
                          "equity": {"dates": [f"{d:%Y-%m-%d}" for d in weekly.index], "values": [round(x) for x in weekly.values]},
                          "trades": res["trades"]})
 
@@ -301,10 +325,11 @@ def main() -> int:
         "generated_at": pd.Timestamp.now(tz="Asia/Tokyo").isoformat(timespec="seconds"),
         "period": [f"{adj.index[rebal[0]]:%Y-%m-%d}", f"{adj.index[-1]:%Y-%m-%d}"],
         "settings": {k: wf[k] for k in ("rebalance_every", "initial_capital", "max_positions", "one_pair_per_stock", "use_clustering")},
-        "screening": {"count": len(rebal),
-                      "avg_universe": round(np.mean([screens[t]["universe"] for t in rebal])),
-                      "avg_tested": round(np.mean([screens[t]["tested"] for t in rebal])),
-                      "avg_passed": round(np.mean([len(screens[t]["passed"]) for t in rebal]), 1)},
+        "holdout_from": hold,
+        "screening": {p: {"count": len(rebal),
+                          "avg_universe": round(np.mean([screens[p][t]["universe"] for t in rebal])),
+                          "avg_tested": round(np.mean([screens[p][t]["tested"] for t in rebal])),
+                          "avg_passed": round(np.mean([len(screens[p][t]["passed"]) for t in rebal]), 1)} for p in screens},
         "benchmark": {"name": "TOPIX連動ETF(1306) を買って持ち続けた場合", "total_pct": b_total, "max_dd_pct": b_dd,
                       "equity": {"dates": [f"{d:%Y-%m-%d}" for d in bw.index], "values": [round(x) for x in bw.values]}},
         "variants": variants,

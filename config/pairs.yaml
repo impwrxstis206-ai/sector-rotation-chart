@@ -114,25 +114,24 @@ stoploss:
 walkforward:
   # 仕組み全体の過去検証（scripts/pairs/walkforward.py）。各時点で「その日までのデータだけ」でスクリーニングし、
   # 上位のペアを仮想資金で売買する。今の銘柄一覧・今の貸借区分を使うため、上場廃止銘柄は含まれない（生存者バイアス）
-  history_days: 1250           # 取得する日足（約5年）。最初の約2年は判定の準備に使う
+  history_days: 1990           # 取得する日足（約8年）。最初の約3年は判定の準備に使う
   rebalance_every: 20          # 何営業日ごとにスクリーニングをやり直すか
   use_clustering: false        # クラスタ（業種横断）も候補に入れるか（時間がかかる）
   initial_capital: 3000000     # 初期資金（円）
   max_positions: 10            # 同時に持つペアの上限。1ペアの建玉（買い＋売りの合計）= その時点の資産 ÷ この数
   one_pair_per_stock: true     # 同じ銘柄を複数のペアで同時に持たない
-  # 比べる条件。overrides で上の設定（stoploss・backtest・score）の一部を差し替える
+  # 開発用と確認用の境目。確認用（この日以降）は最後に1回だけ見て、条件の調整には使わない
+  holdout_from: "2026-01-01"
+  # スクリーニングの条件（stats・groups の差し替え）。全条件で同じ期間を比べるため、準備に一番長くかかる条件に合わせて開始する
+  screens:
+    base: {}
+    long: {stats: {formation_days: 500, rolling_pass_rate_min: 0.9}}   # 案2：関係を見る期間2年・合格率9割以上
+  # 比べる条件。screen でスクリーニングを選び、overrides で売買ルール（stoploss・backtest・score）を差し替える。
+  # 2026-11-29 の案2の検証では、事前に決めたこの2つだけを比べる（条件を後から足さない）
   variants:
     - name: 今の設定
+      screen: base
       overrides: {}
-    - name: 利確を手前に（Z=1.0）
-      overrides: {stoploss: {z_exit: 1.0}}
-    - name: 期限を短く（半減期×2）
-      overrides: {stoploss: {time_multiplier: 2.0}}
-    - name: 関係崩れの判定なし
-      overrides: {stoploss: {break_pvalue: 0}}
-    - name: 損切り幅を広く（+3.0）
-      overrides: {stoploss: {z_stop_add: 3.0}}
-    - name: リスク当たりで並べる
-      overrides: {score: {mode: sharpe}}
-    - name: 建てる基準を厳しく（|Z|≥2.5）
-      overrides: {backtest: {z_entry: 2.5}}
+    - name: 案2（2年・合格率9割）
+      screen: long
+      overrides: {}
