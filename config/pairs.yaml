@@ -24,6 +24,13 @@ long:
 groups:
   by: sector33                 # 候補ペアを組む単位。sector33 | sector17
   min_return_corr: 0.5         # 日次リターンの相関がこれ未満のペアは検定しない（足切り）
+  clustering:                  # 業種をまたいで似た動きをするグループを探す（PCA のローディング → OPTICS）
+    enabled: true
+    pca_components: 15
+    min_samples: 3
+    xi: 0.05
+    max_cluster_size: 30       # これより大きいクラスタは組み合わせが膨らむので使わない
+  structural_pairs_csv: config/structural_pairs.csv   # 親子上場など。相関の足切りをせず必ず検定する
 
 stats:
   formation_days: 250          # 共和分検定・ヘッジ比率・Zスコアの窓
@@ -68,7 +75,26 @@ score:
 
 output:
   max_pairs: 500               # ranking.json に載せる最大件数
+  detail_top_n: 200            # 詳細画面用のデータ（スプレッド・バックテスト）を作る上位件数
+  detail_days: 250             # 詳細画面のスプレッドを表示する日数
 
 events:
-  # 適時開示タイトルのキーワード（④で使う。蓄積は今から始める）
+  # 適時開示タイトルのキーワード。どちらかの銘柄に該当があればフラグを立てる
   tdnet_keywords: [公開買付, 新株式発行, 第三者割当, 業績予想の修正, 株式分割, 株式交換, 合併, 上場廃止, 自己株式の公開買付]
+  tdnet_lookback_days: 30      # 何日前までの開示を見るか（暦日）
+  # 構造変化（CUSUM）：直近 cusum_days 日の Z の累積和を、同じ半減期の模擬データと比べて判定する
+  # （詳細は scripts/pairs/events.py）。cusum_alpha は正常なペアを誤って「構造変化」とする割合の上限
+  cusum_days: 40
+  cusum_alpha: 0.05
+  exclude_on_break: false      # true なら構造変化の疑いがあるペアを除外（false は警告のみ）
+  # 権利落ち：過去2年の配当落ちの月から次回を推定し、想定保有期間中に来るならフラグ（逆日歩が跳ねやすい）
+  exdiv_lookback_days: 500
+
+backtest:
+  # ウォークフォワード：直前 formation_days 日でβ・平均・標準偏差を推定し、refit_every 日ごとに推定し直す
+  test_days: 500
+  refit_every: 20
+  z_entry: 2.0
+  z_exit: 0.0
+  z_stop: 4.0
+  max_hold_multiplier: 3.0     # 最大保有日数 = 半減期 × この値（超えたら手仕舞い）

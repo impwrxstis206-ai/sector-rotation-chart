@@ -316,6 +316,7 @@ function renderRanking(rows) {
     return `<div class="rank-row${state.visible.has(r.code) ? '' : ' off'}" data-code="${r.code}" title="${r.code} ${r.name}">
       <span class="dot" style="background:${r.color}"></span>
       <span class="name${r.semi ? ' semi' : ''}">${r.name}</span>
+      ${r.s17 ? `<a class="pair-link" href="#pairs?s17=${r.s17}" title="この業種のペアトレード候補を見る">ペア</a>` : '<span></span>'}
       <span class="val ${r.last >= 0 ? 'pos' : 'neg'}">${signed(r.last)}%</span>
       <span class="bar"><span class="axis"></span><span class="fill" style="${fill}"></span></span>
       <span class="slope">${sl}</span>
@@ -393,6 +394,7 @@ function bind() {
     if (c) toggle(c.dataset.code);
   });
   $('#rank-list').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;   // 「ペア」リンクは表示切替にしない
     const c = e.target.closest('[data-code]');
     if (c) toggle(c.dataset.code);
   });

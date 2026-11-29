@@ -68,8 +68,25 @@ jobs:
           fi
           ! grep -l '^<<<<<<<' data/*.json pairs/*.json state/*.csv
 
+      # 詳細画面のデータは毎日作り直す大きめのファイルなので main には commit せず、
+      # 履歴を持たない pairs-detail ブランチに毎回上書きする（リポジトリを太らせないため）
+      - name: Publish detail branch
+        if: hashFiles('pairs/detail/*.json') != ''
+        run: |
+          cd pairs/detail
+          git init -q -b pairs-detail
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "pairs detail $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pairs-detail
+          rm -rf .git
+
       - name: Build site
         run: |
+          if [ ! -d pairs/detail ]; then
+            mkdir -p pairs/detail
+            (git fetch -q --depth=1 origin pairs-detail && git archive FETCH_HEAD | tar -x -C pairs/detail) || echo "no detail branch yet"
+          fi
           mkdir _site
           cp -r web/* _site/
           cp -r config data _site/

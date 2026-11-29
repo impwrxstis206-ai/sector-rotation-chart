@@ -68,6 +68,9 @@ jobs:
 
       - name: Build site
         run: |
+          # ペアの詳細データは pairs-detail ブランチにある（pairs-daily.yml が毎日上書き）
+          mkdir -p pairs/detail
+          (git fetch -q --depth=1 origin pairs-detail && git archive FETCH_HEAD | tar -x -C pairs/detail) || echo "no detail branch yet"
           mkdir _site
           cp -r web/* _site/
           cp -r config data _site/

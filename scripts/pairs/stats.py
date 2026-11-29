@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import warnings
-from itertools import combinations
 
 import numpy as np
 import pandas as pd
@@ -39,19 +38,6 @@ def hurst(s: np.ndarray, max_lag: int = 20) -> float:
     return float(np.polyfit(np.log(lags), np.log(tau), 1)[0])
 
 
-def candidate_pairs(logp: pd.DataFrame, groups: dict[str, list[str]], window: int, min_corr: float):
-    """グループ内の組み合わせのうち、日次リターン相関が min_corr 以上のもの。"""
-    ret = logp.tail(window + 1).diff().iloc[1:]
-    for g, codes in groups.items():
-        codes = [c for c in codes if c in logp.columns]
-        if len(codes) < 2:
-            continue
-        corr = ret[codes].corr()
-        for a, b in combinations(codes, 2):
-            if corr.at[a, b] >= min_corr:
-                yield g, a, b, float(corr.at[a, b])
-
-
 def analyze(logp: pd.DataFrame, a: str, b: str, st: dict) -> dict | None:
     """1ペアの統計量。足切りに落ちたら None。"""
     W, step, n = st["formation_days"], st["rolling_step"], st["rolling_count"]
@@ -75,7 +61,7 @@ def analyze(logp: pd.DataFrame, a: str, b: str, st: dict) -> dict | None:
     h = hurst(s)
 
     # ローリング（現在の窓を含めて過去へ n 窓）
-    passed, betas, pvals = 0, [], []
+    passed, betas, pvals, ends = 0, [], [], []
     for k in range(n):
         end = len(py) - k * step
         if end - W < 0:
@@ -86,6 +72,7 @@ def analyze(logp: pd.DataFrame, a: str, b: str, st: dict) -> dict | None:
         pv = p_now if k == 0 else eg_pvalue(wy, wx, st["adf_maxlag"])
         pvals.append(pv)
         betas.append(ols(wy, wx)[0])
+        ends.append(end - 1)
         passed += pv <= st["adf_pvalue_max"]
     windows = len(pvals)
     if windows < max(3, n // 2):
@@ -103,6 +90,10 @@ def analyze(logp: pd.DataFrame, a: str, b: str, st: dict) -> dict | None:
         "windows": windows,
         "spread_sd": sd,
         "z": float((s[-1] - s.mean()) / sd) if sd > 0 else 0.0,
+        # 以下は詳細画面・イベント判定用（ranking.json には出さない）
+        "alpha": alpha,
+        "spread": s,
+        "rolling": {"end_idx": ends[::-1], "beta": betas[::-1], "pvalue": pvals[::-1]},
     }
 
 

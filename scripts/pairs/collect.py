@@ -110,9 +110,21 @@ def tdnet(date: str, keywords: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["date", "time", "code", "name", "title", "keywords"])
 
 
+def backfill_tdnet(days: int, keywords: list[str]) -> None:
+    """TDnet は約1か月さかのぼれるので、初回だけ過去分をまとめて取り込む。"""
+    end = pd.Timestamp(today())
+    for d in pd.bdate_range(end - pd.Timedelta(days=days), end):
+        ds = d.strftime("%Y-%m-%d")
+        n = append_csv(STATE / "tdnet_hits.csv", tdnet(ds, keywords), ["date", "time", "code", "title"])
+        log.info("適時開示 %s: %d 行追記", ds, n)
+
+
 def main() -> int:
     setup_logging()
     cfg = load_config()
+    if "--tdnet-backfill" in sys.argv:
+        backfill_tdnet(int(sys.argv[sys.argv.index("--tdnet-backfill") + 1]), cfg["events"]["tdnet_keywords"])
+        return 0
     LATEST.mkdir(parents=True, exist_ok=True)
     date = today()
     jobs = {
