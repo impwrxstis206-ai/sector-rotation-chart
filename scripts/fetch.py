@@ -19,6 +19,9 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "pairs"))
+from clean import clean_series  # noqa: E402  Yahoo の一時的な誤りの補正（ペアと共通）
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "tickers.json"
 DATA_DIR = ROOT / "data"
@@ -149,6 +152,8 @@ def main() -> int:
     for interval in args.intervals.split(","):
         path = DATA_DIR / f"{interval}.json"
         new = download(codes, suffix, interval)
+        if interval == "1d":   # 日足だけ補正（1306 が 2026-03-30・31 に約1/10 になっていた例がある）
+            new = {c: clean_series(s)[0] for c, s in new.items()}
         if not new:
             log.error("%s: 全銘柄の取得に失敗。前回データを保持します", interval)
             continue

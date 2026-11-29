@@ -107,12 +107,14 @@ def main() -> int:
         meta = meta[meta["sector33"] == uni_cfg["only_sector33"]]
     log.info("上場銘柄（対象市場）: %d", len(meta))
     adj, turnover, ratio = load_prices(meta["code"].tolist(), uni_cfg["history_days"], cfg["data_source"])
+    jumps = adj.attrs.get("jumps", {})
     liq = liquidity(turnover, uni_cfg["turnover_days"])
     enough = adj.notna().sum()
     meta = meta.set_index("code")
     meta["turnover_mil"] = liq.reindex(meta.index)
     meta = meta[(meta["turnover_mil"] >= uni_cfg["min_turnover_mil"])
-                & (enough.reindex(meta.index).fillna(0) >= max(uni_cfg["min_history_days"], st["formation_days"]))]
+                & (enough.reindex(meta.index).fillna(0) >= max(uni_cfg["min_history_days"], st["formation_days"]))
+                & ~meta.index.isin(list(jumps))]   # 戻らない株価の段差がある銘柄はスプレッドが壊れるので外す
     log.info("流動性・履歴フィルタ後: %d 銘柄", len(meta))
     info = short_info(meta.index.to_series(), cfg)
     logp = np.log(adj[meta.index])

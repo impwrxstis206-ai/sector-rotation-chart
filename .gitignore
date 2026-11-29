@@ -4,3 +4,4 @@ __pycache__/
 _site/
 state/latest/
 pairs/detail/
+pairs/.wf_cache/

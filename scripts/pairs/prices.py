@@ -11,6 +11,7 @@ import time
 
 import pandas as pd
 
+from clean import clean_frame
 from common import TZ, log
 
 CHUNK = 200
@@ -60,4 +61,9 @@ def _yfinance(codes: list[str], days: int) -> tuple[pd.DataFrame, pd.DataFrame, 
     a.index = pd.to_datetime(a.index).tz_localize(None)
     t.index = r.index = a.index
     a = a.dropna(how="all").tail(days)
+    # Yahoo の一時的な誤り（数日で戻る急変）を補正。戻らない段差は attrs["jumps"] に入れて候補から外すのに使う
+    a, jumps = clean_frame(a)
+    if jumps:
+        log.info("株価の段差（分割の調整漏れ・TOB など）がある銘柄: %d", len(jumps))
+    a.attrs["jumps"] = jumps
     return a, t.loc[a.index], r.loc[a.index]
