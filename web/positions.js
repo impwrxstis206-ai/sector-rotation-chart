@@ -25,7 +25,8 @@
 
   // ---- GitHub API ----
   async function api(path, opts = {}) {
-    const r = await fetch(`https://api.github.com/repos/${pos.auth.repo}/${path}`, {
+    // 末尾に「/」が付くと GitHub が CORS の事前確認に 404 を返し、ブラウザが通信を止める（Failed to fetch）
+    const r = await fetch(`https://api.github.com/repos/${pos.auth.repo}${path ? `/${path}` : ''}`, {
       ...opts,
       headers: { Authorization: `Bearer ${pos.auth.token}`, Accept: 'application/vnd.github+json', ...(opts.headers || {}) },
       cache: 'no-store',
