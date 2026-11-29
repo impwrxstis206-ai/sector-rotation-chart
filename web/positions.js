@@ -1,0 +1,261 @@
+'use strict';
+
+// 保有ペアの記録（非公開リポジトリの positions.json）と、判定結果（同じリポジトリの status.json）の表示。
+// 書き込みには、そのリポジトリだけに権限を絞った GitHub のトークンを使い、この端末のブラウザにだけ保存する。
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const AUTH_KEY = 'sector-rotation-chart:positions-auth';
+  const DEFAULT_REPO = 'impwrxstis206-ai/pair-positions';
+
+  const pos = {
+    auth: null,        // { token, repo }
+    doc: null,         // positions.json の中身
+    sha: null,
+    status: null,      // status.json の中身
+    data: null,        // ranking.json（pairs.js から受け取る）
+    hooks: {},         // { render, openDetail }
+    error: null,
+  };
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sgn = (v, d = 2) => (v > 0 ? '+' : '') + Number(v).toFixed(d);
+  const todayJst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+  try { pos.auth = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (_) { pos.auth = null; }
+
+  // ---- GitHub API ----
+  async function api(path, opts = {}) {
+    const r = await fetch(`https://api.github.com/repos/${pos.auth.repo}/${path}`, {
+      ...opts,
+      headers: { Authorization: `Bearer ${pos.auth.token}`, Accept: 'application/vnd.github+json', ...(opts.headers || {}) },
+      cache: 'no-store',
+    });
+    if (!r.ok) {
+      const e = new Error(`GitHub API ${r.status}`);
+      e.status = r.status;
+      throw e;
+    }
+    return r.json();
+  }
+  const b64decode = (s) => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
+  const b64encode = (s) => btoa(unescape(encodeURIComponent(s)));
+
+  async function getFile(name) {
+    try {
+      const f = await api(`contents/${name}`);
+      return { json: JSON.parse(b64decode(f.content)), sha: f.sha };
+    } catch (e) {
+      if (e.status === 404) return { json: null, sha: null };
+      throw e;
+    }
+  }
+
+  async function load() {
+    if (!pos.auth) return;
+    try {
+      const [p, s] = await Promise.all([getFile('positions.json'), getFile('status.json')]);
+      pos.doc = p.json || { version: 1, positions: [] };
+      pos.sha = p.sha;
+      pos.status = s.json;
+      pos.error = null;
+    } catch (e) {
+      pos.error = e.status === 401 ? 'トークンが無効です（期限切れの可能性）' : e.status === 404 ? 'リポジトリが見つかりません（名前かトークンの権限を確認してください）' : e.message;
+    }
+    renderPanel();
+    pos.hooks.render?.();
+  }
+
+  // 変更を加えて保存する。他の端末と同時に書いて衝突したら、読み直して1回だけやり直す
+  async function save(mutate, message) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const doc = structuredClone(pos.doc || { version: 1, positions: [] });
+      mutate(doc);
+      try {
+        const res = await api('contents/positions.json', {
+          method: 'PUT',
+          body: JSON.stringify({ message, content: b64encode(JSON.stringify(doc, null, 1)), ...(pos.sha ? { sha: pos.sha } : {}) }),
+        });
+        pos.doc = doc;
+        pos.sha = res.content.sha;
+        renderPanel();
+        pos.hooks.render?.();
+        return true;
+      } catch (e) {
+        if ((e.status === 409 || e.status === 422) && attempt === 0) {
+          const p = await getFile('positions.json');
+          pos.doc = p.json || { version: 1, positions: [] };
+          pos.sha = p.sha;
+          continue;
+        }
+        alert(`保存できませんでした：${e.message}`);
+        return false;
+      }
+    }
+    return false;
+  }
+
+  const openPositions = () => (pos.doc?.positions || []).filter((p) => p.status === 'open');
+  const heldFor = (pairId) => openPositions().find((p) => p.pair === pairId);
+  const name = (code) => pos.data?.stocks?.[code]?.name || code;
+
+  // ---- 保有中ペアの一覧 ----
+  function renderPanel() {
+    const box = $('#pos-panel');
+    if (!box) return;
+    if (!pos.auth) {
+      box.innerHTML = `<div class="pos-head"><h2>保有中のペア</h2><button id="pos-setup">設定</button></div>
+        <p class="small muted">表の「保有」にチェックを入れると、トレード中のペアを記録し、利確・損切りのタイミングを通知できます。最初に「設定」から接続してください。</p>`;
+      return;
+    }
+    const list = openPositions();
+    const st = pos.status;
+    const when = st?.generated_at ? `最終判定 ${st.generated_at.replace('T', ' ').slice(0, 16)}（${st.price_date || '—'} 終値）` : 'まだ判定されていません';
+    const rows = list.map((p) => {
+      const s = st?.positions?.[p.id];
+      const badge = !s ? '<span class="tag">未判定</span>'
+        : s.action === 'take_profit' ? '<span class="tag act-tp">利確</span>'
+          : s.action === 'stop' ? '<span class="tag act-stop">損切り</span>' : '<span class="tag">保有</span>';
+      const msgs = s ? [...s.exits, ...s.warns].map((x) => `<li>${esc(x.msg)}</li>`).join('') : '';
+      const nums = s
+        ? `Z <b>${s.z.toFixed(2)}</b>（建て ${s.z_entry.toFixed(2)}・利確 ${s.tp_z}・損切り ${s.stop_z}）｜ 損益 <b class="${s.pnl_pct >= 0 ? 'pos' : 'neg'}">${sgn(s.pnl_pct)}%</b>` +
+          `${s.pnl_yen != null ? `（${sgn(s.pnl_yen, 0)}円）` : ''}・金額の損切り線 ${s.money_stop_pct}% ｜ 保有 ${s.held_days}/${s.max_hold_days} 営業日`
+        : '次回の自動判定（毎日の終値）で計算されます';
+      return `<div class="pos-item">
+        <div class="pos-line">${badge}<span class="tag long">買</span>${esc(p.long_name || name(p.long))}
+          <span class="tag short">売</span>${esc(p.short_name || name(p.short))}
+          <span class="small muted">${p.entry_date} 建て</span>
+          <span class="pos-btns"><button data-pos-detail="${esc(p.pair)}">詳細</button><button data-pos-close="${esc(p.id)}">手仕舞いを記録</button></span></div>
+        <div class="small">${nums}</div>${msgs ? `<ul class="small pos-msgs">${msgs}</ul>` : ''}
+      </div>`;
+    }).join('');
+    box.innerHTML = `<div class="pos-head"><h2>保有中のペア <button class="help-i" data-help="positions">?</button></h2>
+        <span class="small muted">${when}</span><button id="pos-setup">設定</button></div>
+      ${pos.error ? `<p class="warn">${esc(pos.error)}</p>` : ''}
+      ${rows || '<p class="small muted">保有中のペアはありません。表の「保有」にチェックを入れると記録できます。</p>'}`;
+  }
+
+  // ---- 設定（トークン） ----
+  function openSettings() {
+    $('#pos-token').value = pos.auth?.token || '';
+    $('#pos-repo').value = pos.auth?.repo || DEFAULT_REPO;
+    $('#pos-test').textContent = '';
+    $('#pos-settings').showModal();
+  }
+  async function saveSettings(e) {
+    e.preventDefault();
+    const token = $('#pos-token').value.trim();
+    const repo = $('#pos-repo').value.trim() || DEFAULT_REPO;
+    if (!token) return;
+    pos.auth = { token, repo };
+    $('#pos-test').textContent = '接続を確認しています…';
+    try {
+      const r = await api('');
+      if (!r.private) $('#pos-test').innerHTML = '<span class="warn">注意：このリポジトリは公開設定です。保有内容が誰でも見られます。</span>';
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify(pos.auth)); } catch (_) { /* 保存できない環境 */ }
+      $('#pos-settings').close();
+      await load();
+    } catch (err) {
+      $('#pos-test').innerHTML = `<span class="warn">接続できません（${err.status === 401 ? 'トークンが無効' : err.status === 404 ? 'リポジトリが見つからないか権限がありません' : esc(err.message)}）</span>`;
+    }
+  }
+  function clearSettings() {
+    try { localStorage.removeItem(AUTH_KEY); } catch (_) { /* 無視 */ }
+    pos.auth = pos.doc = pos.status = null;
+    $('#pos-settings').close();
+    renderPanel();
+    pos.hooks.render?.();
+  }
+
+  // ---- 建てた記録 / 手仕舞いの記録 ----
+  let editing = null;
+  function openEntry(row) {
+    const d = pos.data;
+    editing = { mode: 'entry', row };
+    $('#pe-title').innerHTML = `記録：<span class="tag long">買</span>${esc(name(row.long))} <span class="tag short">売</span>${esc(name(row.short))}`;
+    $('#pe-body').innerHTML = `
+      <label>建てた日 <input type="date" id="pe-date" value="${todayJst()}" required></label>
+      <div class="pe-grid">
+        <label>買値（${esc(name(row.long))}） <input type="number" step="any" id="pe-lp" value="${d.stocks[row.long]?.close ?? ''}"></label>
+        <label>株数 <input type="number" step="1" id="pe-lq" placeholder="任意"></label>
+        <label>売値（${esc(name(row.short))}） <input type="number" step="any" id="pe-sp" value="${d.stocks[row.short]?.close ?? ''}"></label>
+        <label>株数 <input type="number" step="1" id="pe-sq" placeholder="任意"></label>
+      </div>
+      <label>売り側の信用 <select id="pe-margin"><option${row.short_margin === '制度' ? ' selected' : ''}>制度</option><option${row.short_margin === '一般' ? ' selected' : ''}>一般</option></select></label>
+      <label>メモ <input type="text" id="pe-memo" placeholder="任意"></label>
+      <p class="small muted">価格の初期値は ${d.price_date} の終値です。株数まで入れると円での損益も出します。β（${row.beta.toFixed(3)}）・標準偏差・半減期（${row.half_life}日）は今日のランキングの値で固定し、Z・損切り判定に使います。</p>`;
+    $('#pos-entry').showModal();
+  }
+  function openClose(p) {
+    editing = { mode: 'close', p };
+    $('#pe-title').innerHTML = `手仕舞い：<span class="tag long">買</span>${esc(p.long_name || name(p.long))} <span class="tag short">売</span>${esc(p.short_name || name(p.short))}`;
+    $('#pe-body').innerHTML = `
+      <label>手仕舞いした日 <input type="date" id="pe-date" value="${todayJst()}" required></label>
+      <label>メモ（理由など） <input type="text" id="pe-memo" placeholder="任意"></label>
+      <p class="small muted">記録は「手仕舞い済み」になり、以後は判定・通知しません（記録自体は残ります）。</p>`;
+    $('#pos-entry').showModal();
+  }
+  async function submitEntry(e) {
+    e.preventDefault();
+    const num = (id) => { const v = $(id)?.value; return v === '' || v == null ? null : Number(v); };
+    const btn = $('#pe-save');
+    btn.disabled = true;
+    let ok = false;
+    if (editing.mode === 'entry') {
+      const r = editing.row, d = pos.data;
+      const rec = {
+        id: `${r.id}-${Date.now()}`, pair: r.id, y: r.y, x: r.x, long: r.long, short: r.short,
+        long_name: name(r.long), short_name: name(r.short),
+        beta: r.beta, sd: r.spread_sd, half_life: r.half_life, z_ref: r.z, ref_date: d.price_date,
+        edge_pct: r.edge_pct, entry_date: $('#pe-date').value,
+        long_price: num('#pe-lp'), short_price: num('#pe-sp'), long_qty: num('#pe-lq'), short_qty: num('#pe-sq'),
+        short_margin: $('#pe-margin').value, memo: $('#pe-memo').value, status: 'open',
+        created_at: new Date().toISOString(),
+      };
+      ok = await save((doc) => doc.positions.push(rec), `open ${rec.pair} ${rec.entry_date}`);
+    } else {
+      const id = editing.p.id, date = $('#pe-date').value, memo = $('#pe-memo').value;
+      ok = await save((doc) => {
+        const t = doc.positions.find((x) => x.id === id);
+        if (t) Object.assign(t, { status: 'closed', exit_date: date, exit_note: memo });
+      }, `close ${editing.p.pair} ${date}`);
+    }
+    btn.disabled = false;
+    if (ok) $('#pos-entry').close();
+  }
+
+  // ---- pairs.js から呼ぶ ----
+  window.positions = {
+    init(data, hooks) {
+      pos.data = data;
+      pos.hooks = hooks;
+      renderPanel();
+      if (pos.auth && !pos.doc) load();
+    },
+    isHeld: (pairId) => Boolean(heldFor(pairId)),
+    toggle(row) {
+      if (!pos.auth) { openSettings(); return; }
+      const held = heldFor(row.id);
+      if (held) openClose(held); else openEntry(row);
+    },
+  };
+
+  document.addEventListener('click', (e) => {
+    if (e.target.id === 'pos-setup') openSettings();
+    const det = e.target.closest('[data-pos-detail]');
+    if (det) {
+      const id = det.dataset.posDetail;
+      if (pos.data?.pairs.some((p) => p.id === id)) pos.hooks.openDetail?.(id);
+      else alert('このペアは今日のランキングに入っていないため、詳細画面はありません（保有中の判定は続けています）。');
+    }
+    const cl = e.target.closest('[data-pos-close]');
+    if (cl) {
+      const p = openPositions().find((x) => x.id === cl.dataset.posClose);
+      if (p) openClose(p);
+    }
+  });
+  $('#pos-form').addEventListener('submit', saveSettings);
+  $('#pos-clear').addEventListener('click', clearSettings);
+  $('#pos-cancel').addEventListener('click', () => $('#pos-settings').close());
+  $('#pe-form').addEventListener('submit', submitEntry);
+  $('#pe-cancel').addEventListener('click', () => $('#pos-entry').close());
+})();

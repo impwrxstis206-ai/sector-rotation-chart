@@ -208,6 +208,34 @@ footer { margin-top: 12px; }
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--bg);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; display: inline-block;
 }
+/* 保有ペア */
+.pos-panel .pos-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pos-panel .pos-head h2 { margin-right: auto; }
+.pos-item { border-top: 1px solid var(--grid); padding: 8px 0; }
+.pos-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.pos-btns { margin-left: auto; display: flex; gap: 6px; }
+.pos-btns button { font-size: 12px; padding: 2px 8px; }
+.pos-msgs { margin: 4px 0 0; padding-left: 18px; color: #e8590c; }
+.tag.act-tp { background: var(--pos); border-color: var(--pos); color: #fff; }
+.tag.act-stop { background: #e8590c; border-color: #e8590c; color: #fff; }
+.pos-check { width: 18px; height: 18px; cursor: pointer; }
+.pos-panel .warn, .form-dlg .warn { color: #e8590c; }
+.plan { margin-top: 4px; }
+
+/* 入力ダイアログ */
+.form-dlg {
+  width: min(560px, calc(100vw - 32px)); padding: 14px 16px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+}
+.form-dlg::backdrop { background: rgba(0, 0, 0, .5); }
+.form-dlg h2 { margin: 0 0 8px; }
+.form-dlg label { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.form-dlg input, .form-dlg select { font-size: 16px; }   /* iPhone で入力時に拡大されないよう 16px 以上 */
+.form-dlg ol { padding-left: 18px; }
+.pe-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 0 10px; }
+.dlg-btns { display: flex; gap: 8px; margin-top: 12px; }
+.dlg-btns span { flex: 1; }
+.dlg-btns button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

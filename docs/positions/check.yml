@@ -1,0 +1,58 @@
+# 保有ペアの利確・損切り判定（非公開リポジトリ pair-positions の .github/workflows/check.yml に置く見本）
+# 判定のコードは公開リポジトリ sector-rotation-chart から取り出して実行する。
+# 保有内容とログは非公開リポジトリ側にだけ残る。
+name: check-positions
+
+on:
+  schedule:
+    - cron: "0 11 * * 1-5"     # JST 20:00（平日）。GitHub の定期実行は遅れることがある
+    - cron: "30 22 * * 0-4"    # JST 翌朝 7:30（月〜金の朝）
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["positions.json"]  # 画面で記録を追加・変更したらすぐ判定する
+
+permissions:
+  contents: write
+
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: impwrxstis206-ai/sector-rotation-chart
+          path: engine
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r engine/requirements-pairs.txt
+
+      # 逆日歩・規制・適時開示の最新データ（判定に使う）
+      - name: Collect
+        continue-on-error: true
+        run: python engine/scripts/pairs/collect.py
+
+      - name: Check positions
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python engine/scripts/pairs/positions.py --positions positions.json --status status.json
+
+      - name: Commit status
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add status.json
+          if ! git diff --cached --quiet; then
+            git commit -m "status $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M') JST"
+            git pull --rebase -X theirs && git push
+          fi

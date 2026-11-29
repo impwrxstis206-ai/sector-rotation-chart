@@ -29,11 +29,12 @@
   const HELP = {
     group: 'group', long: 'events', short: 'events', score: 'score', edge_pct: 'edge', cost_pct: 'cost',
     pass_rate: 'pass', pvalue: 'pvalue', half_life: 'hl', absz: 'z', beta: 'beta', beta_cv: 'betacv',
-    short_risk: 'risk', n_events: 'events', bt_total: 'bt', corr: 'corr',
+    short_risk: 'risk', n_events: 'events', bt_total: 'bt', corr: 'corr', held: 'positions',
   };
 
   // [見出し, ソートキー, セルの描画, 左寄せ, 説明]
   const COLS = [
+    ['保有', 'held', (p) => `<input type="checkbox" class="pos-check" title="トレード中として記録"${window.positions?.isHeld(p.id) ? ' checked' : ''}>`],
     ['#', null, (p, i) => i + 1],
     ['業種', 'group', (p) => `${esc(p.group)}${KIND[p.kind] ? ` <span class="tag">${KIND[p.kind]}</span>` : ''}<span class="sub">${esc(p.sector17)}</span>`, true],
     ['ロング', 'long', (p) => stock(p.long, 'long', p.long_flags), true],
@@ -71,7 +72,8 @@
 
   function rows() {
     const q = ps.q.trim().toLowerCase();
-    let list = ps.data.pairs.map((p) => ({ ...p, absz: Math.abs(p.z), n_events: p.events.length, bt_total: p.bt ? p.bt.total_pct : -1e9 }));
+    let list = ps.data.pairs.map((p) => ({ ...p, absz: Math.abs(p.z), n_events: p.events.length, bt_total: p.bt ? p.bt.total_pct : -1e9,
+      held: window.positions?.isHeld(p.id) ? 1 : 0 }));
     if (ps.s17) list = list.filter((p) => (p.s17_codes || [p.s17_code]).includes(Number(ps.s17)));
     if (ps.hideWarn) list = list.filter((p) => !p.short_flags.length && !p.long_flags.length && !p.events.length);
     if (q) list = list.filter((p) => [p.long, p.short].some((c) => c.toLowerCase().includes(q) || name(c).toLowerCase().includes(q)));
@@ -112,6 +114,12 @@
       `スコア <b>${pct(p.score)}%</b>（取れる幅 ${p.edge_pct.toFixed(2)}% × 合格率 ${Math.round(p.pass_rate * 100)}% − コスト ${p.cost_pct.toFixed(2)}%）｜ ` +
       `Z ${p.z.toFixed(2)}・半減期 ${p.half_life}日・β ${p.beta.toFixed(3)}・p値 ${p.pvalue.toFixed(3)}・Hurst ${p.hurst.toFixed(2)}・` +
       `CUSUM ${p.cusum.toFixed(2)}（判定線 ${p.cusum_th?.toFixed(2) ?? '—'}）${tags(p.events)}`;
+    const pl = p.plan;
+    $('#d-plan').innerHTML = pl
+      ? `<b>今日の終値で建てた場合の目安</b> <button class="help-i" data-help="stoploss">?</button>：` +
+        `利確 Z ${pl.tp_z >= 0 ? '+' : ''}${pl.tp_z}（スプレッドが ${pl.tp_move_pct}% 戻る）／` +
+        `損切り Z ${pl.stop_z}（さらに ${pl.stop_move_pct}% 開く）・損失 ${pl.money_stop_pct}%・${pl.time_stop_date}（${pl.time_stop_days}営業日）までに戻らなければ・関係の崩れ・開示`
+      : '';
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     ps.detail = null;
     try {
@@ -195,8 +203,13 @@
     const st = bt.stats, rule = bt.rule;
     $('#d-bt-stats').innerHTML =
       `通算 <b>${pct(st.total_pct)}%</b>・売買 ${st.trades} 回・勝率 ${st.win_rate == null ? '—' : Math.round(st.win_rate * 100) + '%'}・` +
-      `最大ドローダウン ${st.max_dd_pct.toFixed(2)}%・平均保有 ${st.avg_days ?? '—'} 日<br><span class="small">ルール：|Z| ≥ ${rule.z_entry} で建て、Z が ${rule.z_exit} まで戻る・|Z| ≥ ${rule.z_stop}（損切り）・` +
-      `保有が半減期の ${rule.max_hold_multiplier} 倍（期限）で手仕舞い。β等は直前 ${ps.data.params.formation_days} 日で推定し ${rule.refit_every} 日ごとに更新。損益は ${esc(yN)} の建玉金額に対する%</span>`;
+      `最大ドローダウン ${st.max_dd_pct.toFixed(2)}%・平均保有 ${st.avg_days ?? '—'} 日` +
+      (st.exits ? `<br>手仕舞いの内訳：${Object.entries(st.exits).map(([k, n]) => `${esc(k)} ${n}`).join('・')}` : '') +
+      `<br><span class="small">ルール：|Z| ≥ ${rule.z_entry} で建て、Z が ${rule.z_exit} まで戻ったら利確。` +
+      (rule.z_stop_add != null
+        ? `損切りは |Z| が建てた時より ${rule.z_stop_add} 広がる・損失が取れる幅の ${rule.money_multiplier} 倍・保有が半減期の ${rule.time_multiplier} 倍・関係の崩れ（p 値 > ${rule.break_pvalue}）。保有中の Z は建てた時の β・標準偏差で固定。`
+        : '') +
+      `β等は直前 ${ps.data.params.formation_days} 日で推定し ${rule.refit_every} 日ごとに更新。損益は ${esc(yN)} の建玉金額に対する%</span>`;
     const c3 = echarts.init($('#d-equity'));
     c3.setOption({
       ...base(),
@@ -241,6 +254,7 @@
       }
       $('#p-s17').innerHTML = '<option value="">すべて</option>' + [...seen].sort((a, b) => a[0] - b[0])
         .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
+      window.positions?.init(ps.data, { render, openDetail });
     }
     $('#p-s17').value = ps.s17;
     render();
@@ -280,7 +294,13 @@
   });
   $('#p-table tbody').addEventListener('click', (e) => {
     const id = e.target.closest('tr')?.dataset.id;
-    if (id) openDetail(id);
+    if (!id) return;
+    if (e.target.classList.contains('pos-check')) {
+      e.preventDefault();   // チェックの状態は記録の保存結果で決める
+      window.positions?.toggle(ps.data.pairs.find((p) => p.id === id));
+      return;
+    }
+    openDetail(id);
   });
   $('#d-close').addEventListener('click', closeDetail);
   $('#p-s17').addEventListener('change', (e) => {

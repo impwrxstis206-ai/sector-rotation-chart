@@ -107,12 +107,14 @@
       </div>
       <div id="p-info" class="info"></div>
     </section>
+    <section id="pos-panel" class="detail pos-panel"></section>
     <section id="p-detail" class="detail" hidden>
       <div class="detail-head">
         <h2 id="d-title"></h2>
         <button id="d-close">閉じる</button>
       </div>
       <div id="d-summary" class="info"></div>
+      <div id="d-plan" class="info plan"></div>
       <div class="detail-grid">
         <div><h3>スプレッドと ±1σ・±2σ <button class="help-i" data-help="detail">?</button></h3><div id="d-spread" class="dchart"></div></div>
         <div><h3>ローリング β と共和分の p 値 <button class="help-i" data-help="detail">?</button></h3><div id="d-rolling" class="dchart"></div></div>
@@ -131,6 +133,34 @@
     <p class="muted small">各指標の意味・判定のロジック・更新タイミングは、右上の「？ 見方」か、表の見出しの <span class="help-i">?</span> から開けます。行をタップすると詳細画面が開きます。</p>
   </div>
 
+  <dialog id="pos-settings" class="form-dlg">
+    <form id="pos-form">
+      <h2>保有ペアの記録の設定</h2>
+      <p class="small">記録は非公開リポジトリに保存します。書き込みには、そのリポジトリだけに権限を絞った GitHub のトークンを使います。トークンは<b>この端末のブラウザにだけ</b>保存され、他には送られません（GitHub への通信を除く）。スマホと PC でそれぞれ1回ずつ設定してください。</p>
+      <details class="small"><summary>トークンの作り方</summary>
+        <ol>
+          <li>GitHub にログインし、右上のアイコン → Settings → 左下の Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token</li>
+          <li>Token name：任意（例：pair-positions）。Expiration：任意（期限が切れたら作り直して、ここに入れ直します）</li>
+          <li>Repository access：<b>Only select repositories</b> → <b>pair-positions</b> だけを選ぶ</li>
+          <li>Permissions → Repository permissions → <b>Contents</b> を <b>Read and write</b> にする（他は触らない）</li>
+          <li>Generate token で表示された文字列（github_pat_…）をコピーして、下に貼り付ける</li>
+        </ol>
+      </details>
+      <label>トークン <input type="password" id="pos-token" autocomplete="off" placeholder="github_pat_…" required></label>
+      <label>リポジトリ <input type="text" id="pos-repo" placeholder="impwrxstis206-ai/pair-positions"></label>
+      <div id="pos-test" class="small"></div>
+      <div class="dlg-btns"><button type="button" id="pos-clear">この端末から消去</button><span></span><button type="button" id="pos-cancel">キャンセル</button><button type="submit">保存して接続</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="pos-entry" class="form-dlg">
+    <form id="pe-form">
+      <h2 id="pe-title"></h2>
+      <div id="pe-body"></div>
+      <div class="dlg-btns"><span></span><button type="button" id="pe-cancel">キャンセル</button><button type="submit" id="pe-save">保存</button></div>
+    </form>
+  </dialog>
+
   <dialog id="help">
     <div class="help-head">
       <h2 id="help-title"></h2>
@@ -141,6 +171,7 @@
 
   <script src="app.js"></script>
   <script src="help.js"></script>
+  <script src="positions.js"></script>
   <script src="pairs.js"></script>
 </body>
 </html>

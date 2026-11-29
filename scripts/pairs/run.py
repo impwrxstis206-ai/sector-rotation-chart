@@ -46,6 +46,22 @@ def _ymd(ts) -> str:
     return pd.Timestamp(ts).strftime("%Y-%m-%d")
 
 
+def exit_plan(r: dict, edge: float, as_of: pd.Timestamp, cfg: dict) -> dict:
+    """今の終値で建てた場合の、利確・損切りの目安（スプレッドの変化はすべて y 銘柄の建玉金額に対する%）。"""
+    sl = cfg["stoploss"]
+    sign = 1 if r["z"] >= 0 else -1
+    days = backtest.max_hold_days(r["half_life"], cfg)
+    return {
+        "tp_z": sl["z_exit"] * sign,                                   # この Z まで戻ったら利確
+        "tp_move_pct": round(edge * 100, 2),                           # 戻る値幅
+        "stop_z": round(sign * (abs(r["z"]) + sl["z_stop_add"]), 2),   # この Z まで広がったら損切り
+        "stop_move_pct": round(sl["z_stop_add"] * r["spread_sd"] * 100, 2),   # 今からさらに広がる値幅
+        "money_stop_pct": round(-sl["money_multiplier"] * edge * 100, 2),
+        "time_stop_days": days,
+        "time_stop_date": _ymd(as_of + pd.offsets.BDay(days)),
+    }
+
+
 def detail(row: dict, r: dict, logp: pd.DataFrame, info: pd.DataFrame, cfg: dict) -> dict:
     """詳細画面用：直近のスプレッドとバンド、ローリングβ・p値、ウォークフォワードのバックテスト。"""
     days = cfg["output"]["detail_days"]
@@ -74,7 +90,7 @@ def detail(row: dict, r: dict, logp: pd.DataFrame, info: pd.DataFrame, cfg: dict
             "equity_pct": bt["equity_pct"],
             "trades": [{**t, "in": _ymd(dates[t["in"]]), "out": _ymd(dates[t["out"]])} for t in bt["trades"]],
             "stats": bt["stats"],
-            "rule": {k: cfg["backtest"][k] for k in ("z_entry", "z_exit", "z_stop", "refit_every", "max_hold_multiplier")},
+            "rule": {"z_entry": cfg["backtest"]["z_entry"], "refit_every": cfg["backtest"]["refit_every"], **cfg["stoploss"]},
         }
     return out
 
@@ -155,7 +171,7 @@ def main() -> int:
             return out
 
         cost = holding_cost(sh, hold, cfg)
-        edge = max(abs(r["z"]) - cfg["entry"]["z_exit"], 0) * r["spread_sd"]
+        edge = max(abs(r["z"]) - cfg["stoploss"]["z_exit"], 0) * r["spread_sd"]
         ev_ = edge * r["pass_rate"] - cost
         score = ev_ if cfg["score"]["mode"] == "expected" else ev_ / r["spread_sd"]
         s17 = sorted({int(meta.at[r["y"], "s17_code"]), int(meta.at[r["x"], "s17_code"])})
@@ -191,6 +207,10 @@ def main() -> int:
             "short_flags": leg_flags(short_code, sh["flags"]),
             "long_flags": leg_flags(long_code, lg["flags"]),
             "bt": None,
+            # 保有ペアの記録・アラート用（スプレッド = log(y) − β·log(x) − α。符号は y が割高のときプラス）
+            "y": r["y"], "x": r["x"],
+            "spread_sd": r["spread_sd"],
+            "plan": exit_plan(r, edge, as_of, cfg),
         }
         rows.append(row)
         results[row["id"]] = r
@@ -213,7 +233,8 @@ def main() -> int:
     stocks = {c: {"name": meta.at[c, "name"], "sector33": meta.at[c, "sector33"],
                   "turnover_mil": float(meta.at[c, "turnover_mil"]),
                   "ratio": None if pd.isna(info.at[c, "loan_lend_ratio"]) else round(float(info.at[c, "loan_lend_ratio"]), 2),
-                  "div_months": div_months.get(c, [])}
+                  "div_months": div_months.get(c, []),
+                  "close": round(float(adj[c].iloc[-1] / ratio[c].iloc[-1]), 2)}   # 未調整の終値（記録の初期値用）
               for c in sorted(used)}
     out = {
         "generated_at": pd.Timestamp.now(tz="Asia/Tokyo").isoformat(timespec="seconds"),
@@ -225,7 +246,7 @@ def main() -> int:
                    "clustering": cfg["groups"]["clustering"]["enabled"]},
         # 画面の「見方」で、実際に使った閾値・料率を表示するため設定をそのまま渡す
         "config": {k: cfg[k] for k in ("universe", "short", "long", "groups", "stats", "entry", "costs", "risk",
-                                       "score", "events", "backtest")},
+                                       "score", "events", "backtest", "stoploss")},
         "summary": {"universe": len(meta), "tested": len(cands), "passed": len(rows),
                     "by_kind": dict(kinds), "rejected": dict(reasons.most_common()),
                     "seconds": round(time.time() - t0)},
