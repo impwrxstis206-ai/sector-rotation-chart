@@ -255,6 +255,24 @@ button.ev-tag:hover { background: #e8590c; color: #fff; }
 .ev-list { padding-left: 18px; margin: 6px 0; }
 .ev-list li { margin: 6px 0; }
 .ev-dlg a { color: var(--accent); }
+.wf-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wf-table th, .wf-table td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+.wf-table th { color: var(--muted); font-weight: 600; }
+.wf-table td.l, .wf-table th.l { text-align: left; }
+.wf-table td .sub { display: block; color: var(--muted); font-size: 11px; }
+#m-wf h2 { margin-bottom: 4px; }
+#m-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+#m-table th, #m-table td { padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; text-align: right; }
+#m-table th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; }
+#m-table th.sorted { color: var(--accent); }
+#m-table td.l, #m-table th.l { text-align: left; }
+#m-table td .code { color: var(--muted); font-size: 11px; margin-left: 4px; }
+#m-table td .sub { display: block; color: var(--muted); font-size: 11px; }
+#m-table tbody tr { cursor: pointer; }
+#m-table tbody tr:hover td, #m-table tbody tr.sel td { background: var(--grid); }
+#md-trades { border-collapse: collapse; font-size: 12px; width: 100%; font-variant-numeric: tabular-nums; }
+#md-trades th, #md-trades td { padding: 4px 8px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+#md-trades th { color: var(--muted); }
 .notes ul { margin: 6px 0 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 

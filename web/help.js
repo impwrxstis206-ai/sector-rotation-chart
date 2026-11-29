@@ -236,11 +236,93 @@
     <p>統計的な関係は将来も続くとは限りません。決算・TOB・増資・経営統合などで急に崩れることがあります。決算予定日はまだ判定に入っていません。最終的な売買の判断はご自身で行ってください。</p>`;
   }
 
+
+  function momHelp(c) {
+    return `
+    <h3 id="h-update">更新タイミング</h3>
+    <ul>
+      <li>収束型と同じく、平日の大引け後（日本時間 18:30 予定、GitHub の都合で夜〜翌朝）に1日1回計算し直します。</li>
+      <li>表の上の「株価 ○○ 時点」が使った終値の日付です。計算はすべて決まった式で行い、AI は使っていません。</li>
+    </ul>
+
+    <h3 id="h-m-flow">考え方と判定の流れ</h3>
+    <p>同じ業種の2つの株のうち、<b>相対的に強くなり続けている方を買い、弱くなり続けている方を売り</b>、差がさらに開く方に乗ります。2つを同時に持つので、相場全体や業種全体の上げ下げの影響は受けにくくなります。収束型（差が元に戻る方に賭ける）とは逆の考え方です。</p>
+    <ol>
+      <li><b>候補</b>：同じ33業種の2銘柄で、日々の値動きの相関が ${v(c, 'groups.min_return_corr')} 以上（似た動きをする組み合わせ）。銘柄の条件（市場・売買代金）は収束型と同じです。</li>
+      <li><b>持続しやすさ</b>が ${v(c, 'momentum.min_variance_ratio')} 以上（差の動きが同じ向きに続きやすい）。</li>
+      <li><b>「一緒に動く関係」があるペアは外す</b>（関係の点数 ≤ ${v(c, 'momentum.exclude_cointegrated_p')}）。こうしたペアは差が元に戻りやすく、順張りに向かないためです。</li>
+      <li><b>勢い</b>：直近 ${v(c, 'momentum.lookback')} 日に、差がふだんの振れ幅の ${v(c, 'momentum.min_momentum_z')} 倍以上開いている。</li>
+      <li><b>向きの確認</b>：${v(c, 'momentum.confirm_days')} 日で見ても同じ向きで、差が ${v(c, 'momentum.ma_short')} 日平均の外側、${v(c, 'momentum.ma_short')} 日平均が ${v(c, 'momentum.ma_long')} 日平均の外側にある。</li>
+      <li><b>売る側のチェック</b>：貸借銘柄（または一般信用の登録銘柄）で、申込停止などの規制が無いこと（収束型と同じ）。</li>
+      <li>勢いZ の大きい順に並べます。</li>
+    </ol>
+
+    <h3 id="h-m-score">勢いZ</h3>
+    <p class="formula">勢いZ ＝ 直近 ${v(c, 'momentum.lookback')} 日の差の変化 ÷ (日々の差の変化の標準偏差 × √${v(c, 'momentum.lookback')})</p>
+    <p>差が「ふだんの揺れ方から考えて、どれだけ珍しいほど一方向に動いたか」を表します。2なら、ふだんの振れ幅の2倍の動きです。プラスは表の上の銘柄（銘柄A）が強い、マイナスは銘柄B が強い向きで、売り買いの向きは表の「買」「売」で判断してください。</p>
+
+    <h3 id="h-m-move">60日・120日の開き</h3>
+    <p>買う側から見て、差が直近60日・120日でどれだけ開いたか（%）です。両方がプラスで、短い期間でも長い期間でも同じ向きに開いていることを確かめています。</p>
+
+    <h3 id="h-m-vr">持続しやすさ</h3>
+    <p class="formula">持続しやすさ ＝ ${v(c, 'momentum.vr_days')}日間の差の変化のばらつき ÷ (${v(c, 'momentum.vr_days')} × 1日の差の変化のばらつき)</p>
+    <p>直近 ${v(c, 'momentum.beta_days')} 日で測ります。1 より大きいほど、差の動きが「同じ向きに続きやすい」ことを示します。1 より小さいと、行ったり来たりしやすく（元に戻りやすく）、順張りには向きません。</p>
+
+    <h3 id="h-m-coint">関係の点数</h3>
+    <p>収束型で使っている「2つの株が一緒に動く関係」の確かさ（共和分検定の p 値）です。<b>小さいほど関係がはっきりしていて、差が戻りやすい</b>ペアです。順張り型では逆に、${v(c, 'momentum.exclude_cointegrated_p')} 以下のペアを外しています。</p>
+
+    <h3 id="h-m-beta">β（ヘッジ比率）</h3>
+    <p>銘柄A を1円分持つとき、銘柄B をいくら分持てば2つの共通の値動きを打ち消せるか、の比率です。順張り型では、直近 ${v(c, 'momentum.beta_days')} 日の<b>日々の値動きの比</b>から求めます（値段の水準で比べると、トレンドそのものを打ち消してしまうため）。株数の比率もこれで決めます。</p>
+
+    <h3 id="h-m-trail">損切り幅（追いかける損切り）</h3>
+    <p class="formula">損切り幅 ＝ 日々の差の振れ幅 × √${v(c, 'momentum.trail_days')} × ${v(c, 'momentum.trail_sigma')}</p>
+    <p>建てた後、差が<b>保有中にいちばん開いた水準から</b>この幅だけ縮んだら手仕舞います。差が伸びれば損切りラインも一緒に引き上がるので、利益が出ていれば利益の一部を残して降りられます。利益確定の目標は決めていません。ほかに、${v(c, 'momentum.time_stop_days')} 営業日の期限と、開示・規制が出たときにも手仕舞います。</p>
+
+    <h3 id="h-m-cost">コスト</h3>
+    <p>${v(c, 'momentum.hold_days_for_cost')} 営業日持つと仮定したときの、売り側の貸株料・逆日歩（現在値）、信用買いの場合の買方金利、売買手数料・スリッページの合計です（銘柄A の建玉に対する%）。料率は収束型と共通です。</p>
+
+    <h3 id="h-m-chart">詳細画面のグラフ</h3>
+    <ul>
+      <li><b>上のグラフ</b>：2つの株の差（値動きの大きさをそろえたもの）の推移と、${v(c, 'momentum.ma_short')} 日・${v(c, 'momentum.ma_long')} 日の平均、今日建てた場合の損切りライン。</li>
+      <li><b>下のグラフ</b>：このペアだけを同じルールで売買していた場合の損益の積み上がり（下の「BT」）。</li>
+    </ul>
+
+    <h3 id="h-m-bt">BT（このペアの過去の試算）</h3>
+    <p>直近 ${v(c, 'momentum.backtest_days')} 営業日、このペアだけを順張りのルールで売買した試算です。毎回その日までのデータだけで判断し、コストも引いています。条件を満たす日が少ないため回数が少なく、たまたまの結果の影響が大きい点に注意してください。</p>
+
+    <h3 id="h-m-wf">過去検証（仕組み全体）</h3>
+    <p>タブ上部の表は、収束型と同じ方法で、<b>方式全体にエッジがあるか</b>を試算したものです。各時点で「その日までのデータだけ」で候補を選び、条件を満たしたペアを勢いの強い順に最大10ペアまで建て、ルールどおり手仕舞った場合の成績です。</p>
+    <ul>
+      <li>開発用の期間と、条件の調整に使っていない確認用の期間に分けています。</li>
+      <li>「合格」は、両方の期間で1回の売買の平均損益の95%の範囲がプラスに収まった場合だけです。</li>
+      <li>上場廃止銘柄を含まない・逆日歩を0とみなす・終値ちょうどで約定できる、という前提なので、実際の成績はこれより悪くなりやすいです。</li>
+    </ul>
+
+    <h3 id="h-m-caution">注意</h3>
+    <p>順張りは「小さな負けを何度か重ね、たまの大きな勝ちで取り返す」形になりやすく、勝率は5割を下回るのが普通です。勢いは急に反転することがあり、決算などのイベントで一気に差が縮むこともあります。決算予定日はまだ判定に入っていません。最終的な売買の判断はご自身で行ってください。</p>`;
+  }
+
+  let momCfg = null;
+  async function loadMomCfg() {
+    if (momCfg) return momCfg;
+    for (const root of ['', '../']) {
+      try {
+        const r = await fetch(root + 'pairs/momentum.json', { cache: 'no-cache' });
+        if (r.ok) {
+          const d = await r.json();
+          momCfg = { ...(d.config || {}), groups: (await loadPairsCfg())?.groups };
+          return momCfg;
+        }
+      } catch (_) { /* 次の場所を試す */ }
+    }
+    return null;
+  }
+
   async function openHelp(tab, section) {
     const dlg = $('#help');
-    const pairs = tab === 'pairs';
-    $('#help-title').textContent = pairs ? 'ペアトレードの見方' : 'ローテーションの見方';
-    $('#help-body').innerHTML = pairs ? pairsHelp(await loadPairsCfg()) : rotationHelp();
+    const pairs = tab === 'pairs', mom = tab === 'mom';
+    $('#help-title').textContent = mom ? 'ペアトレード（順張り型）の見方' : pairs ? 'ペアトレード（収束型）の見方' : 'ローテーションの見方';
+    $('#help-body').innerHTML = mom ? momHelp(await loadMomCfg()) : pairs ? pairsHelp(await loadPairsCfg()) : rotationHelp();
     if (!dlg.open) dlg.showModal();
     const target = section && document.getElementById(`h-${section}`);
     if (target) {
@@ -255,8 +337,9 @@
   window.openHelp = openHelp;
   // #pairs?help=score のように URL で説明の節を直接開ける
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
-  if (q.get('help')) openHelp(location.hash.startsWith('#pairs') ? 'pairs' : 'rotation', q.get('help'));
-  $('#help-btn').addEventListener('click', () => openHelp(location.hash.startsWith('#pairs') ? 'pairs' : 'rotation'));
+  if (q.get('help')) openHelp(location.hash.startsWith('#pairs') ? 'pairs' : location.hash.startsWith('#mom') ? 'mom' : 'rotation', q.get('help'));
+  const tabOfHash = () => (location.hash.startsWith('#pairs') ? 'pairs' : location.hash.startsWith('#mom') ? 'mom' : 'rotation');
+  $('#help-btn').addEventListener('click', () => openHelp(tabOfHash()));
   $('#help-close').addEventListener('click', () => $('#help').close());
   // 背景（ダイアログの外側）をクリックしても閉じる
   $('#help').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });

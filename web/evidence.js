@@ -10,7 +10,8 @@
   const row = (k, v) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`;
   const table = (rows) => `<table class="ev-table">${rows.join('')}</table>`;
 
-  let data = null;
+  const sets = [];      // 収束型・順張り型のランキング（どちらにも evidence がある）
+  let data = null;      // 開いているタグが属するランキング
   let cfg = null;
 
   const MEANING = {
@@ -111,6 +112,8 @@
   }
 
   function open(code, flag, pairId) {
+    data = sets.find((d) => (pairId ? d.pairs.some((p) => p.id === pairId) : d.evidence?.[code]?.[flag] != null)) || sets[0];
+    cfg = data?.config || null;
     const pair = pairId ? data.pairs.find((p) => p.id === pairId) : null;
     const e = code ? data.evidence?.[code]?.[flag] : null;
     if (!pair && e == null) {
@@ -124,7 +127,7 @@
   }
 
   window.evidence = {
-    init(d) { data = d; cfg = d.config || null; },
+    init(d) { if (!sets.includes(d)) sets.push(d); },
     // タグの HTML。code が無いものはペア単位（構造変化）
     tag(flag, code, pairId) {
       const attr = code ? `data-ev-code="${esc(code)}" data-ev-flag="${esc(flag)}"` : `data-ev-pair="${esc(pairId)}" data-ev-flag="${esc(flag)}"`;
@@ -134,7 +137,7 @@
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('.ev-tag');
-    if (t && data) {
+    if (t && sets.length) {
       e.stopPropagation();
       open(t.dataset.evCode, t.dataset.evFlag, t.dataset.evPair);
       return;

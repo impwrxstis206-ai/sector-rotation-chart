@@ -29,7 +29,8 @@
 
   <nav class="tabs" id="tabs">
     <button data-tab="rotation">ローテーション</button>
-    <button data-tab="pairs">ペアトレード</button>
+    <button data-tab="pairs">ペアトレード（収束型）</button>
+    <button data-tab="mom">ペアトレード（順張り型）</button>
   </nav>
 
   <div id="tab-rotation" class="tab">
@@ -138,6 +139,45 @@
     <p class="muted small">各指標の意味・判定のロジック・更新タイミングは、右上の「？ 見方」か、表の見出しの <span class="help-i">?</span> から開けます。行をタップすると詳細画面が開きます。</p>
   </div>
 
+  <div id="tab-mom" class="tab" hidden>
+    <section class="controls">
+      <div class="row">
+        <label>業種 <select id="m-s17"><option value="">すべて</option></select></label>
+        <label>検索 <input type="search" id="m-q" placeholder="銘柄名・コード" size="14"></label>
+        <label class="check"><input type="checkbox" id="m-hide-warn"> 警告ありを隠す</label>
+        <label title="詳細画面と保有記録で、この金額をもとに株数を計算します（収束型タブと共通）">建玉 <select id="m-size-mode">
+          <option value="amount">合計金額で</option><option value="risk">損切り時の損失で</option></select>
+          <input type="number" id="m-size-value" min="0" step="10000" style="width:9em">円</label>
+      </div>
+      <div id="m-info" class="info"></div>
+    </section>
+    <section id="m-wf" class="detail"></section>
+    <section class="detail pos-panel"></section>
+    <section id="m-detail" class="detail" hidden>
+      <div class="detail-head">
+        <h2 id="md-title"></h2>
+        <span class="detail-btns"><button id="md-guide">📖 グラフの見方</button><button id="md-close">閉じる</button></span>
+      </div>
+      <div id="md-summary" class="info"></div>
+      <div id="md-plan" class="info plan"></div>
+      <div id="md-size" class="info plan"></div>
+      <div class="detail-grid">
+        <div class="wide"><h3>2つの株の差と移動平均・損切りライン <button class="help-i" data-help="m-chart" data-help-tab="mom">?</button></h3><div id="md-spread" class="dchart"></div></div>
+        <div class="wide">
+          <h3>このペアだけを過去にこのルールで売買していたら（コスト込み） <button class="help-i" data-help="m-bt" data-help-tab="mom">?</button></h3>
+          <div id="md-bt-stats" class="info"></div>
+          <div id="md-equity" class="dchart"></div>
+          <p class="small warn-note">⚠ 今の時点で勢いがあるペアを選んでから過去を試算しているため、成績は良く見えがちです。回数も少ないので、タブ上部の「過去検証（仕組み全体）」を必ず合わせて見てください。</p>
+          <details class="trades"><summary>売買の一覧</summary><div class="table-wrap"><table id="md-trades"></table></div></details>
+        </div>
+      </div>
+    </section>
+    <section class="table-wrap">
+      <table id="m-table"><thead></thead><tbody></tbody></table>
+    </section>
+    <p class="muted small">差が開き続けている方向に乗る（強い方を買い、弱い方を売る）ための候補です。各指標の意味・判定のロジックは右上の「？ 見方」か、表の見出しの <span class="help-i">?</span> から開けます。</p>
+  </div>
+
   <dialog id="pos-settings" class="form-dlg">
     <form id="pos-form">
       <h2>保有ペアの記録の設定</h2>
@@ -184,5 +224,6 @@
   <script src="evidence.js"></script>
   <script src="positions.js"></script>
   <script src="pairs.js"></script>
+  <script src="momentum.js"></script>
 </body>
 </html>

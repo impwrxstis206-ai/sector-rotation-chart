@@ -12,8 +12,8 @@
     doc: null,         // positions.json の中身
     sha: null,
     status: null,      // status.json の中身
-    data: null,        // ranking.json（pairs.js から受け取る）
-    hooks: {},         // { render, openDetail }
+    sets: {},          // 種類 → ランキング（reversion: pairs/ranking.json、momentum: pairs/momentum.json）
+    hooks: {},         // 種類 → { render, openDetail }
     error: null,
   };
 
@@ -63,8 +63,9 @@
       pos.error = e.status === 401 ? 'トークンが無効です（期限切れの可能性）' : e.status === 404 ? 'リポジトリが見つかりません（名前かトークンの権限を確認してください）' : e.message;
     }
     renderPanel();
-    pos.hooks.render?.();
+    rerender();
   }
+  const rerender = () => Object.values(pos.hooks).forEach((h) => h.render?.());
 
   // 変更を加えて保存する。他の端末と同時に書いて衝突したら、読み直して1回だけやり直す
   async function save(mutate, message) {
@@ -79,7 +80,7 @@
         pos.doc = doc;
         pos.sha = res.content.sha;
         renderPanel();
-        pos.hooks.render?.();
+        rerender();
         return true;
       } catch (e) {
         if ((e.status === 409 || e.status === 422) && attempt === 0) {
@@ -97,16 +98,19 @@
 
   const openPositions = () => (pos.doc?.positions || []).filter((p) => p.status === 'open');
   const heldFor = (pairId) => openPositions().find((p) => p.pair === pairId);
-  const name = (code) => pos.data?.stocks?.[code]?.name || code;
+  const name = (code) => Object.values(pos.sets).map((d) => d?.stocks?.[code]?.name).find(Boolean) || code;
+  const kindOf = (p) => p.kind || 'reversion';
 
   // ---- 保有中ペアの一覧 ----
   function renderPanel() {
-    const box = $('#pos-panel');
-    if (!box) return;
+    const html = panelHtml();
+    document.querySelectorAll('.pos-panel').forEach((box) => { box.innerHTML = html; });
+  }
+
+  function panelHtml() {
     if (!pos.auth) {
-      box.innerHTML = `<div class="pos-head"><h2>保有中のペア</h2><button id="pos-setup">設定</button></div>
+      return `<div class="pos-head"><h2>保有中のペア</h2><button data-pos-setup>設定</button></div>
         <p class="small muted">表の「保有」にチェックを入れると、トレード中のペアを記録し、利確・損切りのタイミングを通知できます。最初に「設定」から接続してください。</p>`;
-      return;
     }
     const list = openPositions();
     const st = pos.status;
@@ -117,20 +121,24 @@
         : s.action === 'take_profit' ? '<span class="tag act-tp">利確</span>'
           : s.action === 'stop' ? '<span class="tag act-stop">損切り</span>' : '<span class="tag">保有</span>';
       const msgs = s ? [...s.exits, ...s.warns].map((x) => `<li>${esc(x.msg)}</li>`).join('') : '';
-      const nums = s
+      const kindTag = kindOf(p) === 'momentum' ? '<span class="tag">順張り</span>' : '<span class="tag">収束</span>';
+      const nums = s && s.kind === 'momentum'
+        ? `差の動き（建ててから）<b class="${s.pnl_pct >= 0 ? 'pos' : 'neg'}">${sgn(s.move_pct)}%</b>・最良から ${s.from_best_pct}% 戻り（損切り幅 ${s.trail_pct}%）｜ ` +
+          `損益 <b class="${s.pnl_pct >= 0 ? 'pos' : 'neg'}">${sgn(s.pnl_pct)}%</b>${s.pnl_yen != null ? `（${sgn(s.pnl_yen, 0)}円）` : ''} ｜ 保有 ${s.held_days}/${s.max_hold_days} 営業日`
+        : s
         ? `Z <b>${s.z.toFixed(2)}</b>（建て ${s.z_entry.toFixed(2)}・利確 ${s.tp_z}・損切り ${s.stop_z}）｜ 損益 <b class="${s.pnl_pct >= 0 ? 'pos' : 'neg'}">${sgn(s.pnl_pct)}%</b>` +
           `${s.pnl_yen != null ? `（${sgn(s.pnl_yen, 0)}円）` : ''}・金額の損切り線 ${s.money_stop_pct}% ｜ 保有 ${s.held_days}/${s.max_hold_days} 営業日`
         : '次回の自動判定（毎日の終値）で計算されます';
       return `<div class="pos-item">
-        <div class="pos-line">${badge}<span class="tag long">買</span>${esc(p.long_name || name(p.long))}
+        <div class="pos-line">${badge}${kindTag}<span class="tag long">買</span>${esc(p.long_name || name(p.long))}
           <span class="tag short">売</span>${esc(p.short_name || name(p.short))}
           <span class="small muted">${p.entry_date} 建て</span>
-          <span class="pos-btns"><button data-pos-detail="${esc(p.pair)}">詳細</button><button data-pos-close="${esc(p.id)}">手仕舞いを記録</button></span></div>
+          <span class="pos-btns"><button data-pos-detail="${esc(p.pair)}" data-pos-kind="${kindOf(p)}">詳細</button><button data-pos-close="${esc(p.id)}">手仕舞いを記録</button></span></div>
         <div class="small">${nums}</div>${msgs ? `<ul class="small pos-msgs">${msgs}</ul>` : ''}
       </div>`;
     }).join('');
-    box.innerHTML = `<div class="pos-head"><h2>保有中のペア <button class="help-i" data-help="positions">?</button></h2>
-        <span class="small muted">${when}</span><button id="pos-setup">設定</button></div>
+    return `<div class="pos-head"><h2>保有中のペア <button class="help-i" data-help="positions" data-help-tab="pairs">?</button></h2>
+        <span class="small muted">${when}</span><button data-pos-setup>設定</button></div>
       ${pos.error ? `<p class="warn">${esc(pos.error)}</p>` : ''}
       ${rows || '<p class="small muted">保有中のペアはありません。表の「保有」にチェックを入れると記録できます。</p>'}`;
   }
@@ -164,15 +172,15 @@
     pos.auth = pos.doc = pos.status = null;
     $('#pos-settings').close();
     renderPanel();
-    pos.hooks.render?.();
+    rerender();
   }
 
   // ---- 建てた記録 / 手仕舞いの記録 ----
   let editing = null;
-  function openEntry(row) {
-    const d = pos.data;
-    editing = { mode: 'entry', row };
-    const sz = window.pairsSizing?.(row);
+  function openEntry(row, kind) {
+    const d = pos.sets[kind];
+    editing = { mode: 'entry', row, kind };
+    const sz = (kind === 'momentum' ? window.momSizing : window.pairsSizing)?.(row);
     const qL = sz && !sz.tooSmall ? sz.qtyLong : '', qS = sz && !sz.tooSmall ? sz.qtyShort : '';
     $('#pe-title').innerHTML = `記録：<span class="tag long">買</span>${esc(name(row.long))} <span class="tag short">売</span>${esc(name(row.short))}`;
     $('#pe-body').innerHTML = `
@@ -185,7 +193,10 @@
       </div>
       <label>売り側の信用 <select id="pe-margin"><option${row.short_margin === '制度' ? ' selected' : ''}>制度</option><option${row.short_margin === '一般' ? ' selected' : ''}>一般</option></select></label>
       <label>メモ <input type="text" id="pe-memo" placeholder="任意"></label>
-      <p class="small muted">価格の初期値は ${d.price_date} の終値、株数の初期値は「建玉」の指定から計算した目安です。株数まで入れると円での損益も出します。β（${row.beta.toFixed(3)}）・標準偏差・半減期（${row.half_life}日）は今日のランキングの値で固定し、Z・損切り判定に使います。</p>`;
+      <p class="small muted">価格の初期値は ${d.price_date} の終値、株数の初期値は「建玉」の指定から計算した目安です。株数まで入れると円での損益も出します。` +
+      (kind === 'momentum'
+        ? `β（${row.beta.toFixed(3)}）と損切り幅（${row.trail_pct}%）は今日のランキングの値で固定し、追いかける損切り・期限（${row.plan.time_stop_days}営業日）の判定に使います。</p>`
+        : `β（${row.beta.toFixed(3)}）・標準偏差・半減期（${row.half_life}日）は今日のランキングの値で固定し、Z・損切り判定に使います。</p>`);
     $('#pos-entry').showModal();
   }
   function openClose(p) {
@@ -204,12 +215,16 @@
     btn.disabled = true;
     let ok = false;
     if (editing.mode === 'entry') {
-      const r = editing.row, d = pos.data;
-      const rec = {
+      const r = editing.row, d = pos.sets[editing.kind];
+      const common = {
         id: `${r.id}-${Date.now()}`, pair: r.id, y: r.y, x: r.x, long: r.long, short: r.short,
-        long_name: name(r.long), short_name: name(r.short),
-        beta: r.beta, sd: r.spread_sd, half_life: r.half_life, z_ref: r.z, ref_date: d.price_date,
-        edge_pct: r.edge_pct, entry_date: $('#pe-date').value,
+        long_name: name(r.long), short_name: name(r.short), kind: editing.kind, ref_date: d.price_date, beta: r.beta,
+      };
+      const specific = editing.kind === 'momentum'
+        ? { trail: r.trail_pct / 100, time_stop_days: r.plan.time_stop_days }
+        : { sd: r.spread_sd, half_life: r.half_life, z_ref: r.z, edge_pct: r.edge_pct };
+      const rec = {
+        ...common, ...specific, entry_date: $('#pe-date').value,
         long_price: num('#pe-lp'), short_price: num('#pe-sp'), long_qty: num('#pe-lq'), short_qty: num('#pe-sq'),
         short_margin: $('#pe-margin').value, memo: $('#pe-memo').value, status: 'open',
         created_at: new Date().toISOString(),
@@ -228,26 +243,26 @@
 
   // ---- pairs.js から呼ぶ ----
   window.positions = {
-    init(data, hooks) {
-      pos.data = data;
-      pos.hooks = hooks;
+    init(data, hooks, kind = 'reversion') {
+      pos.sets[kind] = data;
+      pos.hooks[kind] = hooks;
       renderPanel();
       if (pos.auth && !pos.doc) load();
     },
     isHeld: (pairId) => Boolean(heldFor(pairId)),
-    toggle(row) {
+    toggle(row, kind = 'reversion') {
       if (!pos.auth) { openSettings(); return; }
       const held = heldFor(row.id);
-      if (held) openClose(held); else openEntry(row);
+      if (held) openClose(held); else openEntry(row, kind);
     },
   };
 
   document.addEventListener('click', (e) => {
-    if (e.target.id === 'pos-setup') openSettings();
+    if (e.target.closest('[data-pos-setup]')) openSettings();
     const det = e.target.closest('[data-pos-detail]');
     if (det) {
-      const id = det.dataset.posDetail;
-      if (pos.data?.pairs.some((p) => p.id === id)) pos.hooks.openDetail?.(id);
+      const id = det.dataset.posDetail, kind = det.dataset.posKind || 'reversion';
+      if (pos.sets[kind]?.pairs.some((p) => p.id === id)) location.hash = `${kind === 'momentum' ? 'mom' : 'pairs'}?id=${id}`;
       else alert('このペアは今日のランキングに入っていないため、詳細画面はありません（保有中の判定は続けています）。');
     }
     const cl = e.target.closest('[data-pos-close]');

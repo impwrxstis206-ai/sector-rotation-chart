@@ -135,3 +135,31 @@ walkforward:
     - name: 案2（2年・合格率9割）
       screen: long
       overrides: {}
+
+momentum:
+  # 順張り型ペア（scripts/pairs/momentum.py）。同じ業種の2銘柄で、差が開き続けている方向に乗る。
+  # 差 s = log(y) − β·log(x)。β は日次リターンの回帰（値段の水準で回帰するとトレンドを打ち消してしまうため）
+  beta_days: 250               # β と日々の振れ幅を測る日数
+  lookback: 60                 # 勢いを測る日数
+  skip_days: 0                 # 直近を何日除いて勢いを測るか（短期の戻りを避けたいとき）
+  confirm_days: 120            # 同じ向きであることを確かめる長い期間
+  ma_short: 20
+  ma_long: 60
+  min_momentum_z: 2.0          # 勢いZ（lookback 日の差の変化 ÷ (日々の振れ幅 × √日数)）の絶対値の下限
+  min_variance_ratio: 1.0      # 持続しやすさ（10日の変化の分散 ÷ (10 × 1日の変化の分散)）。1 を超えるとトレンドが続きやすい
+  vr_days: 10
+  exclude_cointegrated_p: 0.10 # この p 値以下で「一緒に動く関係」があるペアは差が戻りやすいので外す
+  # 手仕舞い
+  trail_sigma: 2.0             # 追いかける損切り：保有中の最良の水準から「日々の振れ幅 × √trail_days × この値」戻ったら
+  trail_days: 10
+  time_stop_days: 60           # 期限（営業日）
+  hold_days_for_cost: 40       # コストの見込みに使う保有日数
+  max_pairs: 300
+  detail_top_n: 150
+  backtest_days: 750           # 詳細画面のバックテストの期間
+  # 過去検証で比べる条件（2026-11-29 に事前に決めた2つ。後から足さない）
+  walkforward_variants:
+    - name: 今の設定（勢い60日）
+      overrides: {}
+    - name: 勢いを120日で測る
+      overrides: {lookback: 120, confirm_days: 250}

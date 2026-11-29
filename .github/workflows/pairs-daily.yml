@@ -48,6 +48,11 @@ jobs:
         continue-on-error: true
         run: python scripts/pairs/run.py
 
+      # 順張り型（run.py が pairs/detail を作り直すので、その後に実行する）
+      - name: Screen momentum pairs
+        continue-on-error: true
+        run: python scripts/pairs/momentum.py
+
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"

@@ -117,10 +117,76 @@ def evaluate(p: dict, logp: pd.DataFrame, closes: pd.Series, info: pd.DataFrame,
     }
 
 
+def evaluate_momentum(p: dict, logp: pd.DataFrame, closes: pd.Series, info: pd.DataFrame, tdnet: pd.DataFrame, cfg: dict) -> dict:
+    """順張り型：建ててからの最良の水準から trail だけ縮んだら損切り（追いかける損切り）、期限、イベント・規制。"""
+    c = cfg["costs"]
+    y, x, beta = p["y"], p["x"], float(p["beta"])
+    dir_y = 1 if p["long"] == y else -1
+    s = (logp[y] - beta * logp[x]).dropna()
+    today = s.index[-1]
+    s_entry = _at(s, p["entry_date"])
+    path = s[s.index >= pd.Timestamp(p["entry_date"])]
+    best = (path.max() if dir_y > 0 else path.min()) if len(path) else s_entry
+    move = dir_y * (float(s.iloc[-1]) - s_entry)
+    from_best = dir_y * (float(best) - float(s.iloc[-1]))
+    held = int((s.index > pd.Timestamp(p["entry_date"])).sum())
+    cal = held * c["calendar_per_trading"] / 365
+    short, long_ = p["short"], p["long"]
+    sh = info.loc[short] if short in info.index else None
+    short_notional = 1.0 if short == y else abs(beta)
+    long_notional = 1.0 if long_ == y else abs(beta)
+    fee = c["lending_fee_seido"] if p.get("short_margin", "制度") == "制度" else c["lending_fee_ippan"]
+    gyaku = float(sh["gyakuhibu_annual"]) if sh is not None else 0.0
+    carry = (fee + gyaku * c["gyakuhibu_weight"]) * short_notional * cal
+    if cfg["long"]["mode"] == "margin":
+        carry += c["buy_interest"] * long_notional * cal
+    net = move - carry
+    trail = float(p["trail"])
+    max_hold = int(p.get("time_stop_days", cfg["momentum"]["time_stop_days"]))
+
+    exits, warns = [], []
+    if from_best >= trail:
+        exits.append(("trail", f"損切り（追いかける）：差が最良の水準から {from_best * 100:.2f}% 縮みました（損切り幅 {trail * 100:.2f}%）"))
+    elif from_best >= trail * 0.7:
+        warns.append(("near_trail", f"損切りラインに接近：最良の水準から {from_best * 100:.2f}% 縮み（損切り幅 {trail * 100:.2f}%）"))
+    if held >= max_hold:
+        exits.append(("stop_time", f"期限：保有 {held} 営業日（期限 {max_hold} 日）"))
+    elif held >= max_hold - 3:
+        warns.append(("near_time", f"期限まであと {max_hold - held} 営業日"))
+    if len(tdnet):
+        hits = tdnet[(tdnet["date"] > p["entry_date"]) & tdnet["code"].isin([y, x])]
+        for _, h in hits.iterrows():
+            item = ("event", f"開示：{h['code']} {h['date']}「{h['title']}」")
+            (exits if cfg["stoploss"]["event_exit"] else warns).append(item)
+    if sh is not None:
+        bad = [f for f in sh["flags"] if f in EXIT_FLAGS]
+        if bad:
+            exits.append(("short_reg", f"売り側に {'・'.join(bad)}"))
+        if "注意喚起" in sh["flags"]:
+            warns.append(("caution", "売り側に日証金の注意喚起"))
+    yen = None
+    if p.get("long_qty") and p.get("short_qty") and p.get("long_price") and p.get("short_price"):
+        yen = round(float(p["long_qty"]) * (closes[long_] - float(p["long_price"]))
+                    + float(p["short_qty"]) * (float(p["short_price"]) - closes[short]))
+    return {
+        "kind": "momentum", "date": today.strftime("%Y-%m-%d"),
+        "move_pct": round(move * 100, 2), "from_best_pct": round(from_best * 100, 2), "trail_pct": round(trail * 100, 2),
+        "pnl_pct": round(net * 100, 2), "carry_pct": round(carry * 100, 2), "pnl_yen": yen,
+        "held_days": held, "max_hold_days": max_hold,
+        "close": {long_: round(float(closes[long_]), 2), short: round(float(closes[short]), 2)},
+        "action": "stop" if exits else "hold",
+        "exits": [{"type": k, "msg": m} for k, m in exits],
+        "warns": [{"type": k, "msg": m} for k, m in warns],
+    }
+
+
 def notify(topic: str | None, p: dict, names: dict, r: dict, new: list[dict]) -> None:
     label = {"take_profit": "利確", "stop": "損切り", "hold": "注意"}[r["action"]]
     title = f"【{label}】{names.get(p['long'], p['long'])}買 / {names.get(p['short'], p['short'])}売"
-    body = "\n".join(x["msg"] for x in new) + f"\nZ {r['z']}・損益 {r['pnl_pct']:+.2f}%・保有 {r['held_days']}日（{r['date']} 終値）"
+    head = "順張り・" if r.get("kind") == "momentum" else ""
+    title = f"【{head}{label}】" + title.split("】", 1)[1]
+    now = f"差 {r['move_pct']:+.2f}%" if r.get("kind") == "momentum" else f"Z {r['z']}"
+    body = "\n".join(x["msg"] for x in new) + f"\n{now}・損益 {r['pnl_pct']:+.2f}%・保有 {r['held_days']}日（{r['date']} 終値）"
     log.info("通知: %s / %s", title, body.replace("\n", " | "))
     if not topic:
         return
@@ -167,7 +233,7 @@ def main() -> int:
 
     for p in open_pos:
         try:
-            r = evaluate(p, logp, closes, info, tdnet, cfg)
+            r = (evaluate_momentum if p.get("kind") == "momentum" else evaluate)(p, logp, closes, info, tdnet, cfg)
         except Exception as e:
             log.error("%s の判定に失敗: %s", p.get("id"), e)
             continue
@@ -177,7 +243,7 @@ def main() -> int:
         out["notified"].extend(keys)
         if new:
             notify(topic, p, names, r, new)
-        log.info("%s: Z %.2f 損益 %+.2f%% %s", p["id"], r["z"], r["pnl_pct"], r["action"])
+        log.info("%s: %s 損益 %+.2f%% %s", p["id"], f"Z {r['z']:.2f}" if "z" in r else f"差 {r['move_pct']:+.2f}%", r["pnl_pct"], r["action"])
     out["price_date"] = max((r["date"] for r in out["positions"].values()), default=None)
     # 手仕舞い済み・消えた条件のキーは捨てる（同じ条件が再び出たら、もう一度通知する）
     status_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

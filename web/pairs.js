@@ -435,11 +435,16 @@
   // ---- タブ切替（#pairs?s17=15 のように業種で絞り込んで開ける） ----
   function route() {
     const [tab, query] = location.hash.replace('#', '').split('?');
-    const pairs = tab === 'pairs';
-    $('#tab-rotation').hidden = pairs;
-    $('#tab-pairs').hidden = !pairs;
-    for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === (pairs ? 'pairs' : 'rotation'));
-    if (pairs) {
+    const cur = ['pairs', 'mom'].includes(tab) ? tab : 'rotation';
+    const pairs = cur === 'pairs';
+    $('#tab-rotation').hidden = cur !== 'rotation';
+    $('#tab-pairs').hidden = cur !== 'pairs';
+    $('#tab-mom').hidden = cur !== 'mom';
+    for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === cur);
+    if (cur === 'mom') {
+      // 順張り型は momentum.js が描く（momentum.js は後から読み込まれるので、最初の表示は少し待つ）
+      setTimeout(() => window.momentum?.route(query), 0);
+    } else if (pairs) {
       const q = new URLSearchParams(query || '');
       if (q.has('s17')) ps.s17 = q.get('s17');
       // #pairs?id=<ペアID> で詳細を直接開ける（ブックマーク・共有用）
@@ -466,7 +471,7 @@
 
   $('#tabs').addEventListener('click', (e) => {
     const t = e.target.dataset.tab;
-    if (t) location.hash = t === 'pairs' ? (ps.s17 ? `pairs?s17=${ps.s17}` : 'pairs') : 'rotation';
+    if (t) location.hash = t === 'pairs' ? (ps.s17 ? `pairs?s17=${ps.s17}` : 'pairs') : t;
   });
   $('#p-table thead').addEventListener('click', (e) => {
     const k = e.target.closest('th')?.dataset.k;
